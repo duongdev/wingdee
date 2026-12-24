@@ -48,6 +48,8 @@ final class Dictation {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        // Keep the audio on the phone when the language allows it. Other languages go to Apple's servers; Settings says so.
+        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement)

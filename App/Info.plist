@@ -44,7 +44,7 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Wingdee uses motion to move the Mac cursor when you turn your wrist.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Wingdee turns your speech into text and types it on the Mac.</string>
+	<string>Wingdee turns your speech into text and types it on the Mac. For some languages the audio goes to Apple.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

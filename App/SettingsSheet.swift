@@ -45,7 +45,7 @@ struct SettingsSheet: View {
                 } header: {
                     Text("Dictation")
                 } footer: {
-                    Text("The “Dictation” voice module turns your speech into text on this iPhone and types it on the Mac. It needs no app and no driver on the Mac.")
+                    Text("The “Dictation” voice module turns your speech into text on this iPhone and types it on the Mac. It needs no app and no driver on the Mac. If the iPhone cannot recognize the language by itself, it sends the audio to Apple.")
                 }
                 Section("Mac") {
                     LabeledContent("Paired with", value: remote.link?.name ?? "None")
