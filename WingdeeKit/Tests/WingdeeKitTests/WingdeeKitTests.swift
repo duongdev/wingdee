@@ -151,3 +151,11 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     for _ in 0..<100 { last = filter.filter(1.5, dt: dt) }
     #expect(last > 1.5 * 0.9)
 }
+
+@Test func dictationKeepsTextWhenTheRecognizerStartsOver() {
+    #expect(dictationDelta(old: "hello word", new: "hello world") == (1, "ld"))
+    #expect(dictationDelta(old: "I", new: "Hi there") == (1, "Hi there"))
+    let said = "open the settings window"
+    #expect(dictationDelta(old: said, new: "and close it") == (0, " and close it"))
+    #expect(dictationDelta(old: said, new: "") == (said.count, ""))
+}

@@ -43,6 +43,8 @@
 	<string>Wingdee sends your voice to the Mac while you hold the talk button.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Wingdee uses motion to move the Mac cursor when you turn your wrist.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Wingdee turns your speech into text and types it on the Mac.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

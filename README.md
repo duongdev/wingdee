@@ -25,6 +25,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 - **Scroll strip.** A tall strip for the thumb, with momentum that stops the moment you touch it again.
 - **Keyboard.** Text goes to the Mac as you type, with any iPhone keyboard or language. Arrow, modifier and quick keys repeat while held.
 - **Voice modules.** Hold a button to talk to a voice tool on the Mac. The phone microphone becomes the Mac microphone, so you do not need to be near the Mac. Modules are data, not code: each one is a name plus a URL or key sequence for start, stop and cancel. Skydive and Spokenly are included.
+- **Dictation.** A built-in voice module that needs nothing on the Mac: the iPhone turns your speech into text and types it on the Mac as you talk. The language is a setting in the app.
 - **One-hand layout.** All main controls sit in reach of the right thumb. The layout changes for a folded and an unfolded iPhone Duo.
 - **Cast button (experimental).** Starts or stops screen mirroring to an Apple TV that you select in the helper.
 - **Control Center button.** Opens the remote from Control Center or the Lock Screen.

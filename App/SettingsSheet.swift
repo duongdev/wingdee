@@ -11,6 +11,7 @@ struct SettingsSheet: View {
     @AppStorage("pointerSteady") private var steady = 0.6
     @AppStorage("scrollMomentum") private var momentum = true
     @AppStorage("reach") private var reach = 0.74
+    @AppStorage("dictationLanguage") private var language = ""
 
     var body: some View {
         NavigationStack {
@@ -35,6 +36,16 @@ struct SettingsSheet: View {
                     Text("Pointer")
                 } footer: {
                     Text("Hold “Hold to point” and turn your wrist. If the cursor goes the wrong way, set an invert switch. Stabilize removes hand shake: more is steadier, but slow moves travel less.")
+                }
+                Section {
+                    Picker("Language", selection: $language) {
+                        Text("Same as iPhone").tag("")
+                        ForEach(Dictation.languages, id: \.id) { Text($0.name).tag($0.id) }
+                    }
+                } header: {
+                    Text("Dictation")
+                } footer: {
+                    Text("The “Dictation” voice module turns your speech into text on this iPhone and types it on the Mac. It needs no app and no driver on the Mac.")
                 }
                 Section("Mac") {
                     LabeledContent("Paired with", value: remote.link?.name ?? "None")

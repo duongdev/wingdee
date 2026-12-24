@@ -7,6 +7,7 @@ struct RemoteView: View {
     // Not observed here: the dot moves 100 times a second, and only the ring must draw again.
     @State private var pointer = Pointer()
     @State private var mic = Mic()
+    @State private var dictation = Dictation()
     @State private var pointing = false
     @State private var pointStart = Date()
     @State private var talkingModule: VoiceModuleInfo?
@@ -21,7 +22,7 @@ struct RemoteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
-    private var modules: [VoiceModuleInfo] { remote.hello?.modules ?? [] }
+    private var modules: [VoiceModuleInfo] { (remote.hello?.modules ?? []) + [Dictation.module] }
     private var module: VoiceModuleInfo? { modules.first { $0.id == moduleID } ?? modules.first }
     private var talking: Bool { talkingModule != nil }
 
@@ -90,7 +91,7 @@ struct RemoteView: View {
         .background(Theme.ground.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { SettingsSheet() }
         .onChange(of: remote.connected) { _, connected in
-            if connected { Haptic.success() } else { Haptic.warning(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop() }
+            if connected { Haptic.success() } else { Haptic.warning(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop(); dictation.stop() }
         }
         // The system can take a touch away with no "ended" event. Do not leave the pointer or the microphone on.
         .onChange(of: remote.voiceRefused) { _, _ in
@@ -100,7 +101,7 @@ struct RemoteView: View {
         .onChange(of: phase) { _, phase in
             if phase != .active { stopPointing(click: false); endTalk(); skipRelease = false }
         }
-        .onDisappear { pointer.stop(); mic.stop() }
+        .onDisappear { pointer.stop(); mic.stop(); dictation.stop() }
     }
 
     // MARK: Parts
@@ -289,6 +290,15 @@ struct RemoteView: View {
 
     private func beginTalk(_ module: VoiceModuleInfo) {
         guard !talking, remote.connected else { return }
+        if module.id == Dictation.module.id {
+            talkingModule = module
+            dictation.start(remote: remote) { problem in
+                // Also runs when the recognizer ends by itself, with no problem.
+                if talkingModule?.id == Dictation.module.id { talkingModule = nil; talkLocked = false }
+                if let problem { show(problem) }
+            }
+            return
+        }
         if module.usesMic, remote.hello?.micReady == false {
             show("The voice driver is not ready. Open the setup guide on the Mac.")
             return
@@ -307,6 +317,7 @@ struct RemoteView: View {
         talkLocked = false
         guard let module = talkingModule else { return }
         talkingModule = nil
+        if module.id == Dictation.module.id { dictation.stop(); return }
         mic.stop()
         remote.send(.voice(id: module.id, on: false))
     }

@@ -43,6 +43,7 @@ targets:
         NSBonjourServices: [_wingdee._tcp]
         NSMotionUsageDescription: Wingdee uses motion to move the Mac cursor when you turn your wrist.
         NSMicrophoneUsageDescription: Wingdee sends your voice to the Mac while you hold the talk button.
+        NSSpeechRecognitionUsageDescription: Wingdee turns your speech into text and types it on the Mac.
         NSCameraUsageDescription: Wingdee scans the pairing QR code on your Mac.
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
