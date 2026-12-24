@@ -111,6 +111,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
                 guard run == self.run, viewer != nil, stream == nil, let display else { if run == self.run { virtual = nil }; return }
                 virtual?.activate()
+                // Before the first frame goes out, also when the phone asked for the Mac display as it is.
+                Brightness.dimAll(except: virtual?.id)
                 let mode = CGDisplayCopyDisplayMode(display.displayID)
                 var width = mode?.pixelWidth ?? display.width, height = mode?.pixelHeight ?? display.height
                 // A real display can be very large. The virtual one already has the size the phone asked for.
@@ -132,6 +134,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard run == self.run else { return }
                 stream = nil
                 virtual = nil
+                Brightness.restore()
                 viewer?.cancel()
             }
         }
@@ -141,6 +144,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         run += 1
         // The real displays stop the mirror and the virtual display goes away.
         virtual = nil
+        Brightness.restore()
         guard let stream else { return }
         self.stream = nil
         stream.stopCapture { _ in }

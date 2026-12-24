@@ -52,11 +52,9 @@ final class VirtualDisplay {
         others.forEach { CGConfigureDisplayMirrorOfDisplay(config, $0, id) }
         guard CGCompleteDisplayConfiguration(config, .forAppOnly) == .success else { Log.add("the displays did not mirror the virtual display"); return }
         mirrored = Array(others)
-        if UserDefaults.standard.object(forKey: "privacyScreen") as? Bool ?? true { Brightness.dim(mirrored) }
     }
 
     deinit {
-        Brightness.restore()
         guard !mirrored.isEmpty else { return }
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success else { return }
@@ -76,8 +74,17 @@ enum Brightness {
     private static let get = dlsym(library, "DisplayServicesGetBrightness").map { unsafeBitCast($0, to: Get.self) }
     private static let set = dlsym(library, "DisplayServicesSetBrightness").map { unsafeBitCast($0, to: Set.self) }
 
-    static func dim(_ displays: [CGDirectDisplayID]) {
-        guard let get, let set else { return }
+    /// Every real display that is on, in a session with or without a virtual display.
+    static func dimAll(except virtual: CGDirectDisplayID?) {
+        guard UserDefaults.standard.object(forKey: "privacyScreen") as? Bool ?? true else { return }
+        var count: UInt32 = 0
+        var online = [CGDirectDisplayID](repeating: 0, count: 16)
+        CGGetOnlineDisplayList(16, &online, &count)
+        dim(online.prefix(Int(count)).filter { $0 != virtual })
+    }
+
+    private static func dim(_ displays: [CGDirectDisplayID]) {
+        guard let get, let set else { Log.add("no brightness control on this macOS: the displays stay lit"); return }
         // Values from a session that did not end stay: they are the real ones, and the display is at 0 now.
         var saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
         for display in displays {
@@ -86,7 +93,7 @@ enum Brightness {
             guard get(display, &value) == 0 else { Log.add("display \(display) has no brightness control: it stays lit"); continue }
             if saved["\(display)"] == nil { saved["\(display)"] = Double(value) }
             UserDefaults.standard.set(saved, forKey: key)
-            _ = set(display, 0)
+            if set(display, 0) != 0 { Log.add("display \(display) did not go dark") }
         }
     }
 
