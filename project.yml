@@ -1,0 +1,63 @@
+name: Wingdee
+options:
+  bundleIdPrefix: dev.duong
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  WingdeeKit:
+    path: WingdeeKit
+targets:
+  Wingdee:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: WingdeeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.duong.wingdee
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Wingdee
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+        NSLocalNetworkUsageDescription: Wingdee finds and controls your Mac on this Wi-Fi.
+        NSBonjourServices: [_wingdee._tcp]
+        NSMotionUsageDescription: Wingdee uses motion to move the Mac cursor when you turn your wrist.
+        NSMicrophoneUsageDescription: Wingdee sends your voice to the Mac while you hold the talk button.
+        NSCameraUsageDescription: Wingdee scans the pairing QR code on your Mac.
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.duong.wingdee
+            CFBundleURLSchemes: [wingdee]
+  WingdeeHelper:
+    type: application
+    platform: macOS
+    sources: [Helper]
+    dependencies:
+      - package: WingdeeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.duong.wingdee.helper
+        PRODUCT_NAME: Wingdee Helper
+        ENABLE_HARDENED_RUNTIME: YES
+    info:
+      path: Helper/Info.plist
+      properties:
+        CFBundleDisplayName: Wingdee Helper
+        LSUIElement: true
+        NSLocalNetworkUsageDescription: Wingdee Helper lets your paired iPhone control this Mac on this Wi-Fi.
+        NSBonjourServices: [_wingdee._tcp, _airplay._tcp]
+        NSAppleEventsUsageDescription: Wingdee Helper starts screen mirroring to your Apple TV.

@@ -1,0 +1,2 @@
+// Put DEVELOPMENT_TEAM = <your team id> in Local.xcconfig (not in git) to sign for a device.
+#include? "Local.xcconfig"

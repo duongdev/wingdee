@@ -1,0 +1,161 @@
+import AppKit
+import ApplicationServices
+import Network
+import WingdeeKit
+
+/// Owns the listeners, the one connected phone, and everything a command can change.
+final class Server: ObservableObject {
+    @Published var phoneConnected = false
+    @Published var key: Data
+    @Published var casting = false
+    @Published var accessibility = AXIsProcessTrusted()
+    @Published var modules: [VoiceModule] { didSet { save(); sendHello() } }
+    @Published var castTarget: String { didSet { UserDefaults.standard.set(castTarget, forKey: "castTarget"); sendHello() } }
+
+    private var tcp: NWListener?
+    private var udp: NWListener?
+    private var commands: CommandChannel?
+    private var datagrams: DatagramChannel?
+    private let mic = PhoneMic()
+    private var activeModule: String?
+
+    let macName = Host.current().localizedName ?? "Mac"
+    var blackHoleLoaded: Bool { AudioDevices.blackHole != nil }
+    var pairingLink: PairingLink { PairingLink(name: macName, key: key) }
+
+    init() {
+        if let saved = Keychain.load("helper-key"), saved.count == 32 {
+            key = saved
+        } else {
+            let fresh = PairingLink.newKey()
+            Keychain.save(fresh, account: "helper-key")
+            key = fresh
+        }
+        let stored = UserDefaults.standard.data(forKey: "modules").flatMap { try? JSONDecoder().decode([VoiceModule].self, from: $0) }
+        modules = stored ?? VoiceModule.defaults
+        castTarget = UserDefaults.standard.string(forKey: "castTarget") ?? ""
+        start()
+    }
+
+    static func storedLink() -> PairingLink? {
+        Keychain.load("helper-key").map { PairingLink(name: Host.current().localizedName ?? "Mac", key: $0) }
+    }
+
+    private func save() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(modules), forKey: "modules")
+    }
+
+    /// A new key makes every paired phone unable to connect.
+    func resetKey() {
+        key = PairingLink.newKey()
+        Keychain.save(key, account: "helper-key")
+        start()
+    }
+
+    func requestAccessibility() {
+        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    }
+
+    func refreshStatus() {
+        accessibility = AXIsProcessTrusted()
+        objectWillChange.send()
+    }
+
+    private func start() {
+        dropPhone()
+        tcp?.cancel(); udp?.cancel()
+        guard let udp = try? NWListener(using: Secure.parameters(key: key, udp: true)),
+              let tcp = try? NWListener(using: Secure.parameters(key: key, udp: false)) else { return }
+        self.udp = udp; self.tcp = tcp
+        udp.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            self.datagrams?.connection.cancel()
+            let channel = DatagramChannel(connection)
+            channel.onDatagram = { [weak self, weak channel] in self?.handle($0, from: channel) }
+            channel.start()
+            self.datagrams = channel
+        }
+        tcp.service = NWListener.Service(name: macName, type: wingdeeService)
+        tcp.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            self.dropPhone()
+            let channel = CommandChannel(connection)
+            channel.onReady = { [weak self] in self?.phoneConnected = true; self?.sendHello() }
+            channel.onCommand = { [weak self] in self?.handle($0) }
+            channel.onClose = { [weak self, weak channel] in
+                if self?.commands === channel { self?.dropPhone() }
+            }
+            self.commands = channel
+            channel.start()
+        }
+        udp.start(queue: .main)
+        tcp.start(queue: .main)
+    }
+
+    /// A lost phone must not leave a button held, the microphone open, or the input on BlackHole.
+    private func dropPhone() {
+        let old = commands
+        commands = nil
+        old?.close()
+        datagrams?.connection.cancel()
+        datagrams = nil
+        phoneConnected = false
+        Input.releaseAll()
+        if let id = activeModule { voice(id: id, on: false) }
+    }
+
+    func sendHello() {
+        guard let port = udp?.port?.rawValue else { return }
+        commands?.send(.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting)))
+    }
+
+    private func handle(_ datagram: Datagram, from channel: DatagramChannel?) {
+        switch datagram {
+        case let .move(dx, dy): Input.move(dx: dx, dy: dy)
+        case let .scroll(dx, dy): Input.scroll(dx: dx, dy: dy)
+        case let .ping(id): channel?.send(.pong(id))
+        case let .audio(pcm): mic.play(pcm)
+        case .pong: break
+        }
+    }
+
+    private func handle(_ command: Command) {
+        switch command {
+        case let .mouse(button, down): Input.mouse(button, down: down)
+        case let .text(text): Input.type(text)
+        case let .key(code, modifiers): Input.key(KeyStroke(code: code, modifiers: modifiers))
+        case let .voice(id, on): voice(id: id, on: on)
+        case let .voiceCancel(id):
+            guard let module = modules.first(where: { $0.id == id }) else { return }
+            if activeModule == id { activeModule = nil; mic.stop() }
+            ModuleRunner.run(module.cancel)
+        case .cast:
+            guard !castTarget.isEmpty else { return }
+            Cast.toggle(target: castTarget, on: !casting) { [weak self] ok in
+                guard let self else { return }
+                if ok { self.casting.toggle() }
+                self.sendHello()
+            }
+        case .hello: break
+        }
+    }
+
+    private func voice(id: String, on: Bool) {
+        guard let module = modules.first(where: { $0.id == id }) else { return }
+        if on {
+            if let other = activeModule, other != id { voice(id: other, on: false) }
+            activeModule = id
+            // The input must be BlackHole before the module starts to listen.
+            if module.usesMic { mic.start() }
+            ModuleRunner.run(module.start)
+        } else {
+            guard activeModule == id else { return }
+            activeModule = nil
+            ModuleRunner.run(module.stop)
+            // Give the module time to take the last words before the input changes back.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                if self?.activeModule == nil { self?.mic.stop() }
+            }
+        }
+    }
+}
