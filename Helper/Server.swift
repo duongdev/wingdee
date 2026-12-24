@@ -242,6 +242,7 @@ final class Server: ObservableObject {
 
     /// One try for each lock: a wrong password must not lock the account by many tries.
     private var unlockTried = false
+    private var unlockTyped = Date.distantPast
 
     private func unlock(_ password: String) {
         guard screen.inSession, MacLock.locked, !unlockTried, !password.isEmpty else { Log.add("unlock refused: no session, not locked, or tried before"); return }
@@ -250,8 +251,10 @@ final class Server: ObservableObject {
         // Wake the display, so the password field is there.
         var assertion: IOPMAssertionID = 0
         IOPMAssertionDeclareUserActivity("Wingdee unlock" as CFString, kIOPMUserActiveLocal, &assertion)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            guard MacLock.locked else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            // The session can end in this second. No session: no password.
+            guard let self, self.screen.inSession, MacLock.locked else { return }
+            self.unlockTyped = Date()
             Input.type(password)
             Input.key(KeyStroke(code: 36, modifiers: []))
         }
@@ -261,8 +264,11 @@ final class Server: ObservableObject {
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in self?.sendHello() }
         center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
-            self?.unlockTried = false
-            self?.sendHello()
+            guard let self else { return }
+            self.unlockTried = false
+            // The password went in, then the session ended before the Mac opened: lock it again.
+            if !self.screen.inSession, Date().timeIntervalSince(self.unlockTyped) < 10 { MacLock.lock() }
+            self.sendHello()
         }
         screen.onChange = { [weak self] in self?.sendHello() }
     }

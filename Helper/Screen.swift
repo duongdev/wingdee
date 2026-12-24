@@ -125,6 +125,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
             // The lock screen needs a moment to draw.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 guard let self, self.viewer == nil else { return }
+                if !MacLock.locked, tries < 20 { self.release(after: tries + 1); return }
                 InputLock.shared.stop()
                 Brightness.restore()
                 Cover.hide()
