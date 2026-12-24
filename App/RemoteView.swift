@@ -191,30 +191,31 @@ struct RemoteView: View {
     private var sessionView: some View {
         GeometryReader { geo in
             let landscape = geo.size.width > geo.size.height
+            // Duo: the system keeps a column at one side for the status items and the camera. The buttons go there, so the picture loses nothing.
+            let lead = geo.safeAreaInsets.leading >= 60, trail = geo.safeAreaInsets.trailing >= 60
+            let inColumn = lead || trail
             let picture = ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black)
                 if screen.aspect == nil {
                     VStack(spacing: 10) { ProgressView(); Text("Waiting for the Mac screen").font(.footnote).foregroundStyle(Theme.muted) }
                 }
                 ScreenView(stream: screen).aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             let keys = KeyboardPanel(remote: remote, layout: layout, editing: false, autofocus: true) { sessionKeys = false }
-            let actions = Group {
-                sessionAction("End", "xmark", tint: Theme.talk) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { screenSession = false; sessionKeys = false } }
-                sessionAction("Keys", "keyboard", on: sessionKeys) { sessionKeys.toggle() }
-                sessionAction("Right", "cursorarrow.click.2") { remote.click(.right) }
+            let column = VStack(spacing: 8) {
+                sessionButtons(tall: true)
+                Spacer(minLength: 0)
             }
-            Group {
+            // Under the time and Wi-Fi, and clear of the camera, which is at the top or at the bottom when the phone is turned.
+            .padding(.top, inColumn ? (landscape ? 104 : 170) : 0).padding(.bottom, inColumn && landscape ? 84 : 0)
+            HStack(spacing: 8) {
+                if lead { column.frame(width: geo.safeAreaInsets.leading - 14) }
                 if landscape {
                     // The picture is the trackpad: all of the screen is for the Mac.
-                    HStack(spacing: 8) {
-                        ZStack(alignment: .top) {
-                            picture
-                            Trackpad(remote: remote).accessibilityLabel("Trackpad")
-                            if sessionKeys { keys.padding(8).background(Theme.ground.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
-                        }
-                        VStack(spacing: 8) { actions; Spacer(minLength: 0) }.frame(width: 64)
+                    ZStack(alignment: .top) {
+                        picture.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Trackpad(remote: remote).accessibilityLabel("Trackpad")
+                        if sessionKeys { keys.padding(8).background(Theme.ground.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                     }
                 } else {
                     VStack(spacing: 8) {
@@ -229,28 +230,46 @@ struct RemoteView: View {
                                 Trackpad(remote: remote).accessibilityLabel("Trackpad")
                             }
                         }
-                        HStack(spacing: 8) { actions }
+                        if !inColumn { HStack(spacing: 8) { sessionButtons(tall: false) }.frame(height: 52) }
                     }
                 }
+                if trail { column.frame(width: geo.safeAreaInsets.trailing - 14) } else if !lead && landscape { column.frame(width: 64) }
             }
-            .padding(8)
+            .buttonStyle(.plain)
+            .padding(.leading, lead ? 8 : 6).padding(.trailing, trail ? 8 : 6).padding(.vertical, 6)
+            .ignoresSafeArea(.container, edges: lead ? .leading : trail ? .trailing : [])
         }
         .background(Theme.ground.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
     }
 
-    private func sessionAction(_ title: String, _ symbol: String, tint: Color? = nil, on: Bool = false, action: @escaping () -> Void) -> some View {
-        Button { action(); Haptic.tap() } label: {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.body.weight(.semibold))
-                Text(title).font(.caption2.weight(.semibold))
-            }
-            .foregroundStyle(tint == nil ? Theme.text : Theme.onTalk)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(tint ?? (on ? Theme.raised : Theme.surface), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(on ? Theme.text.opacity(0.4) : Theme.line))
+    /// End, then the buttons the user selected for this view (Settings > Buttons > Mac screen view).
+    @ViewBuilder private func sessionButtons(tall: Bool) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { screenSession = false; sessionKeys = false }
+            Haptic.firm()
+        } label: {
+            Text("End").font(.subheadline.weight(.bold)).foregroundStyle(Theme.onTalk)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.talk, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .frame(height: tall ? 52 : nil)
+        .accessibilityLabel("End the Mac screen")
+        ForEach(layout[.session].filter { shown([PadEntry(button: $0.button.remoteForm)], keyboard: true).isEmpty == false }) { entry in
+            let button = entry.button.remoteForm
+            Group {
+                if button.id == PadButton.keyboard.id {
+                    Button { sessionKeys.toggle(); Haptic.tap() } label: { PadCap(title: "Keys", symbol: "keyboard") }
+                        .accessibilityLabel(sessionKeys ? "Hide the keyboard" : "Keyboard")
+                } else if button.id == PadButton.rightClick.id {
+                    Button { remote.click(.right); Haptic.tap() } label: { PadCap(title: "Right", symbol: "cursorarrow.click.2") }
+                        .accessibilityLabel("Right click")
+                } else {
+                    padButton(button, keyboard: true)
+                }
+            }
+            .frame(height: tall ? (button.id == PadButton.talk.id ? 84 : 52) : nil)
+        }
     }
 
     private var header: some View {

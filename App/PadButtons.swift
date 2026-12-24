@@ -76,6 +76,15 @@ extension PadButton {
     ]
 }
 
+extension PadButton {
+    /// The buttons of the Mac screen view, with ids of their own so the remote can have the same button.
+    static let session: [PadButton] = all.map {
+        PadButton(id: "s:" + $0.id, cap: $0.cap, name: $0.name, code: $0.code, modifiers: $0.modifiers, system: $0.system, symbol: $0.symbol, once: $0.once)
+    }
+    /// The button of the remote that a button of the Mac screen view stands for.
+    var remoteForm: PadButton { PadButton.all.first { "s:" + $0.id == id } ?? self }
+}
+
 /// A button in a place. Wide: two units in a row, taller next to the scroll strip.
 struct PadEntry: Identifiable {
     let button: PadButton
@@ -184,7 +193,7 @@ final class PadLayout: ObservableObject {
 
 /// The places. The keys are the names in UserDefaults.
 enum PadPlace: String, CaseIterable, Identifiable, Hashable {
-    case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom", keys = "buttonsKeys"
+    case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom", keys = "buttonsKeys", session = "buttonsSession"
 
     var id: String { rawValue }
     var title: String {
@@ -194,6 +203,7 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         case .stripTop: "Above the scroll strip"
         case .stripBottom: "Below the scroll strip"
         case .keys: "Keyboard view"
+        case .session: "Mac screen view"
         }
     }
     var standard: String {
@@ -201,10 +211,11 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         case .quick: "space,delete,shiftReturn,return"
         case .below: "stopVoice,keyboard,rightClick"
         case .keys: "k:esc,k:tab,k:up,k:delete,k:return,/k:cmd,k:left,k:down,k:right,k:space,/k:ctrl,k:opt,k:shift,k:close"
+        case .session: "s:keyboard,s:rightClick,s:talk"
         default: ""
         }
     }
-    var catalogue: [PadButton] { self == .keys ? PadButton.keys : PadButton.all }
+    var catalogue: [PadButton] { self == .keys ? PadButton.keys : self == .session ? PadButton.session : PadButton.all }
     var hasLines: Bool { self == .quick || self == .below || self == .keys }
 }
 
