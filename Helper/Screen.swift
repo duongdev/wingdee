@@ -43,6 +43,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lastImage: CVPixelBuffer?
     /// A copy of the bit rate for a new encoder (the phone turned: new size, same path).
     private var bitRateNow = LinkRate().bitRate
+    private var frameRateNow = LinkRate().frameRate
     private var lastFrame = 0.0
     private var encoder: VTCompressionSession?
     private var wantKey = true
@@ -125,6 +126,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async {
             self.frameGap = 0
             self.bitRateNow = top.bitRate
+            self.frameRateNow = top.frameRate
             // A viewer that replaced the old one keeps the stream and the encoder: they must go back to the top step too.
             guard let encoder = self.encoder else { return }
             VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: self.bitRateNow as CFNumber)
@@ -150,6 +152,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 // A little under the gap, so a frame that comes a moment early is not thrown away.
                 self.frameGap = frames >= most ? 0 : 0.9 / Double(frames)
                 self.bitRateNow = bits
+                self.frameRateNow = frames
                 guard let encoder = self.encoder else { return }
                 VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: bits as CFNumber)
                 VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frames as CFNumber)
@@ -227,7 +230,6 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    /// The phone changed posture, or selected another size.
     /// The display, the capture and the quality steps are made for this rate, so a change starts the capture again.
     func setMaxFrames(_ frames: Int) {
         let frames = frames >= 120 ? 120 : 60
@@ -239,6 +241,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         capture()
     }
 
+    /// The phone changed posture, or selected another size.
     func resize(_ size: CGSize) {
         // Even numbers in a sane range. Anything else means: no virtual display.
         let ok = (640...3840).contains(Int(size.width)) && (400...2400).contains(Int(size.height))
@@ -360,7 +363,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         let time = sample.presentationTimeStamp.seconds
         guard wantKey || frameGap == 0 || time - lastFrame >= frameGap || time < lastFrame else { return }
         lastFrame = time
-        if encoder == nil { encoder = Self.makeEncoder(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image), bitRate: bitRateNow) }
+        if encoder == nil { encoder = Self.makeEncoder(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image), bitRate: bitRateNow, frameRate: frameRateNow) }
         guard let encoder else {
             // Too large for the encoder, for example. End, so the Mac does not stay dark with no picture on the phone.
             DispatchQueue.main.async { if self.stream === stream { self.viewer?.cancel() } }
@@ -427,7 +430,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         })
     }
 
-    private static func makeEncoder(width: Int, height: Int, bitRate: Int) -> VTCompressionSession? {
+    private static func makeEncoder(width: Int, height: Int, bitRate: Int, frameRate: Int) -> VTCompressionSession? {
         var session: VTCompressionSession?
         // Low-latency rate control gives one frame out for one frame in, with no wait.
         let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
@@ -441,7 +444,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_HEVC_Main_AutoLevel)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: bitRate as CFNumber)
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 60 as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frameRate as CFNumber)
         // Key frames are large. They go out only at the start and after a drop.
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 36000 as CFNumber)
         VTCompressionSessionPrepareToEncodeFrames(session)

@@ -17,6 +17,7 @@ final class ScreenStream: ObservableObject {
     private var lagTimer: Timer?
     private var seconds = 0
     private var counted = 0
+    private var loggedRate = 0
     private var target: (host: NWEndpoint.Host, port: UInt16, key: Data)?
     private var restarted = Date.distantPast
     let layer = AVSampleBufferDisplayLayer()
@@ -53,7 +54,12 @@ final class ScreenStream: ObservableObject {
             self.worst = 0
             // For a check of the frame rate, 60 or 120: one line each 10 seconds.
             self.seconds += 1
-            if self.seconds % 10 == 0 { Log.add("screen \((self.frames - self.counted) / 10) frames each second"); self.counted = self.frames }
+            if self.seconds % 10 == 0 {
+                let rate = (self.frames - self.counted) / 10
+                // Only a change is news: a still screen or a steady rate must not fill the log.
+                if abs(rate - self.loggedRate) >= 5 { Log.add("screen \(rate) frames each second"); self.loggedRate = rate }
+                self.counted = self.frames
+            }
             #if DEBUG
             // For a test of the slow path with no slow network: defaults write dev.duong.wingdee fakeLag 500
             let fake = UserDefaults.standard.integer(forKey: "fakeLag")

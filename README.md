@@ -10,7 +10,7 @@
   <img src="docs/images/remote.png" width="200" alt="The remote on a folded iPhone Duo: quick keys, trackpad, scroll strip with the talk button and two keys, and the point button">
   <img src="docs/images/keyboard.png" width="200" alt="The keyboard view with arrow and modifier keys">
   <img src="docs/images/edit.png" width="200" alt="The edit mode: buttons with remove badges, places to add a button or a new line, and the trackpad resize handle">
-  <img src="docs/images/settings.png" width="200" alt="The settings: controls height and the lists of buttons for each place">
+  <img src="docs/images/settings.png" width="200" alt="The settings: the paired Mac, features, and pages for the remote and the Mac screen">
 </p>
 <p align="center">
   <img src="docs/images/unfolded.png" width="548" alt="The remote on an unfolded iPhone Duo: keyboard view on the left, trackpad on the right">
@@ -33,6 +33,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 - **Raise to talk.** Bring the top of the iPhone to your mouth to talk, and move it away to stop. It uses the proximity sensor, so the screen is off while you talk. Start and stop each have their own haptic pattern, and talk stops by itself after 10 seconds with no voice. This is a setting, off by default.
 - **Push to send.** After a talk, push the iPhone away and stop it suddenly to press Return on the Mac. A 2-second countdown covers the screen first, and a tap anywhere cancels. You teach the app your own gesture with six samples: it learns how strong, how fast and in which direction you push, so a move the other way does nothing. You set how long after a talk the gesture works, or no limit. This is a setting, off by default.
 - **Screen stays on.** The iPhone does not lock by itself while the remote is open. This is a setting.
+- **Mac screen (experimental).** See and use the Mac desktop on the iPhone, at home or away over Tailscale. The Mac makes a screen with the shape of the iPhone, so the picture has no bars, and it follows a fold or a turn of an iPhone Duo. Double tap the picture to zoom. The sound of the Mac plays on the iPhone. The quality goes down by itself on a slow connection, and a setting allows up to 120 frames each second on a good one. For privacy, the displays of the Mac are dark and its keyboard and trackpad do nothing in a session, and the Mac locks when the session ends. The iPhone can unlock the Mac after Face ID.
 - **Cast button (experimental).** Starts or stops screen mirroring to an Apple TV that you select in the helper.
 - **Control Center button.** Opens the remote from Control Center or the Lock Screen.
 - **Low latency.** Pointer and scroll data use encrypted datagrams. The header shows the round-trip time, usually 1 to 5 ms on a good Wi-Fi.
@@ -102,10 +103,10 @@ touches, motion, text, microphone            CGEvent: cursor, clicks, scroll, ke
 
 ### Voice modules
 
-A module has three actions: on start, on stop, and cancel. Each action is empty, a URL (`spokenly://start`), or a key sequence (`ctrl+space`, `esc esc`). A module can be "hold to talk" or "tap to start and stop", and it can use the phone microphone or not. The Wispr Flow module presses the hands-free shortcut of Wispr Flow (`ctrl+opt+space`) to start and to stop: set the same shortcut in Wispr Flow, or change the module. Edit modules in the helper Settings. The phone gets the list from the helper.
+A module has three actions: on start, on stop, and cancel. Each action is empty, a URL (`spokenly://start`), or a key sequence (`ctrl+space`, `esc esc`). A module can be "hold to talk" or "tap to start and stop", and it can use the phone microphone or not. The Wispr Flow module presses the hands-free shortcut of Wispr Flow (`ctrl+opt+space`) to start and to stop: set the same shortcut in Wispr Flow, or change the module. Edit modules in the Voice tab of the helper Settings. The phone gets the list from the helper.
 
 <p align="center">
-  <img src="docs/images/helper-settings.png" width="420" alt="The helper Settings: status, the Wispr Flow and Skydive voice modules, and the Apple TV for the Cast button">
+  <img src="docs/images/helper-settings.png" width="420" alt="The Voice tab of the helper Settings: the voice driver status and the voice modules">
 </p>
 
 ## Security
@@ -155,7 +156,7 @@ To read the log of both apps on the Mac:
 - Voice audio has no jitter buffer. On a weak Wi-Fi, lost or late packets are heard as cuts. The helper log shows the gaps of each talk.
 - Raise to talk needs the top of the iPhone near your mouth, and iOS reports the sensor only in portrait. The distance is fixed by the sensor; an app cannot change it.
 - Push to send learns the direction relative to the phone. Hold the phone the same way when you teach the gesture and when you use it.
-- Mac screen (in work): during a session the displays of the Mac show the picture of the session at brightness 0. A monitor that does not let the Mac set its brightness stays lit and shows the session. If the helper is killed in a session, the displays stay dark until the helper starts again or you press the brightness key. In a session the keyboard and trackpad of the Mac do nothing: hold Escape for 2 seconds at the Mac to end the session. The sound of the Mac plays on the iPhone and the Mac speakers are silent in a session; the Mac asks one time to allow audio capture. The sound stops while you talk to the Mac from the iPhone. The Mac locks when a session ends. The phone can unlock it with the Mac password, kept in the iPhone Keychain behind Face ID.
+- Mac screen: with the 120 frames setting on, the Mac sends up to 120 frames each second; it is not measured how many of them an iPhone shows. During a session the displays of the Mac show the picture of the session at brightness 0. A monitor that does not let the Mac set its brightness stays lit and shows the session. If the helper is killed in a session, the displays stay dark until the helper starts again or you press the brightness key. In a session the keyboard and trackpad of the Mac do nothing: hold Escape for 2 seconds at the Mac to end the session. The sound of the Mac plays on the iPhone and the Mac speakers are silent in a session; the Mac asks one time to allow audio capture. The sound stops while you talk to the Mac from the iPhone. The Mac locks when a session ends. The phone can unlock it with the Mac password, kept in the iPhone Keychain behind Face ID.
 - English interface only.
 
 ## Contributing

@@ -7,6 +7,8 @@ struct SettingsView: View {
     @EnvironmentObject var server: Server
     @Environment(\.openWindow) private var openWindow
     @State private var showPairing = false
+    /// The window opens on the tab used last.
+    @AppStorage("settingsTab") private var tab = 0
     @AppStorage("privacyScreen") private var privacy = true
     @AppStorage("inputLock") private var inputLock = true
     @AppStorage("lockAtEnd") private var lockAtEnd = true
@@ -16,10 +18,10 @@ struct SettingsView: View {
 
     var body: some View {
         // Three tabs by what a person comes for: is it connected, the talk buttons, the Mac screen.
-        TabView {
-            Form { general }.formStyle(.grouped).tabItem { Label("General", systemImage: "gearshape") }
-            Form { voice }.formStyle(.grouped).tabItem { Label("Voice", systemImage: "mic") }
-            Form { macScreen }.formStyle(.grouped).tabItem { Label("Mac screen", systemImage: "display") }
+        TabView(selection: $tab) {
+            Form { general }.formStyle(.grouped).tabItem { Label("General", systemImage: "gearshape") }.tag(0)
+            Form { voice }.formStyle(.grouped).tabItem { Label("Voice", systemImage: "mic") }.tag(1)
+            Form { macScreen }.formStyle(.grouped).tabItem { Label("Mac screen", systemImage: "display") }.tag(2)
         }
         .frame(width: 620)
         .fixedSize(horizontal: false, vertical: true)
