@@ -259,6 +259,8 @@ final class Server: ObservableObject {
         case let .system(key): Input.system(key)
         case let .magnify(amount, phase): Input.magnify(amount, phase: phase)
         case let .drag(down): Input.mouse(.left, down: down, single: true)
+        case let .scrollPhase(phase): Input.scrollPhase(phase)
+        case .smartZoom: Input.gesture(22)
         case .hello, .busy: break
         }
     }

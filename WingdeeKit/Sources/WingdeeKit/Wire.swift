@@ -83,6 +83,8 @@ public struct Hello: Codable, Equatable {
     }
 }
 
+public enum ScrollPhase: String, Codable, Sendable { case began, ended, glideBegan, glideEnded }
+
 public enum Tailscale {
     /// The first address in 100.64.0.0/10, the range Tailscale gives its devices.
     public static func address(in addresses: [String]) -> String? {
@@ -131,6 +133,10 @@ public enum Command: Codable, Equatable {
     case magnify(amount: Double, phase: Int)
     /// The left button for a drag that starts with a tap and then a touch that moves. Always one click, never the second click of a double-click.
     case drag(down: Bool)
+    /// Marks the scroll messages that follow as a two-finger scroll or its glide, so apps treat them like a trackpad (page swipes, bounce at the end).
+    case scrollPhase(ScrollPhase)
+    /// A double tap with two fingers.
+    case smartZoom
     /// Mac to phone, before it closes the connection: another phone controls this Mac.
     case busy
 }

@@ -177,22 +177,29 @@ final class Remote: ObservableObject {
     private var glide: Timer?
 
     /// Continues a scroll after the finger lifts, and slows down like a Mac trackpad. Velocity is in scroll points per second.
-    func glide(dx: Double, dy: Double) {
+    func glide(dx: Double, dy: Double, phased: Bool = false) {
         stopGlide()
         guard UserDefaults.standard.object(forKey: "scrollMomentum") as? Bool ?? true, hypot(dx, dy) > 150 else { return }
         var velocity = CGPoint(x: dx, y: dy)
         let step = 1.0 / 60
+        glidePhased = phased
+        if phased { send(.scrollPhase(.glideBegan)) }
         glide = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] timer in
             // 0.325 s is the time constant of a UIKit scroll view at its normal rate.
             let decay = exp(-step / 0.325)
             velocity.x *= decay; velocity.y *= decay
             self?.scroll(dx: velocity.x * step, dy: velocity.y * step)
-            if self == nil || hypot(velocity.x, velocity.y) < 30 { timer.invalidate() }
+            if self == nil || hypot(velocity.x, velocity.y) < 30 { self?.stopGlide() ?? timer.invalidate() }
         }
     }
 
     /// Call on each new touch: a touch stops the glide, as on a Mac trackpad.
-    func stopGlide() { glide?.invalidate(); glide = nil }
+    func stopGlide() {
+        if glide != nil, glidePhased { send(.scrollPhase(.glideEnded)) }
+        glide?.invalidate(); glide = nil
+    }
+
+    private var glidePhased = false
 
     func click(_ button: MouseButton) {
         send(.mouse(button: button, down: true))

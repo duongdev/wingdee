@@ -55,6 +55,7 @@ enum Input {
     static func releaseAll() {
         if let held { mouse(held, down: false) }
         if magnifying { magnify(0, phase: 4) }
+        scrollPhase(.ended); scrollPhase(.glideEnded)
     }
 
     private static var magnifying = false
@@ -73,9 +74,60 @@ enum Input {
         event.post(tap: .cgSessionEventTap)
     }
 
+    private enum Scrolling { case none, touch, glide }
+    private static var scrolling = Scrolling.none
+
     static func scroll(dx: Int16, dy: Int16) {
-        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)?
-            .post(tap: .cghidEventTap)
+        switch scrolling {
+        case .none: postScroll(dx, dy, phase: 0, momentum: 0)
+        case .touch: postScroll(dx, dy, phase: 2, momentum: 0)
+        case .glide: postScroll(dx, dy, phase: 0, momentum: 2)
+        }
+    }
+
+    static func scrollPhase(_ phase: ScrollPhase) {
+        switch phase {
+        case .began:
+            scrollPhase(scrolling == .touch ? .ended : .glideEnded)
+            scrolling = .touch
+            postScroll(0, 0, phase: 1, momentum: 0)
+        case .ended:
+            guard scrolling == .touch else { return }
+            scrolling = .none
+            postScroll(0, 0, phase: 4, momentum: 0)
+        case .glideBegan:
+            scrollPhase(.ended)
+            scrolling = .glide
+            postScroll(0, 0, phase: 0, momentum: 1)
+        case .glideEnded:
+            guard scrolling == .glide else { return }
+            scrolling = .none
+            postScroll(0, 0, phase: 0, momentum: 3)
+        }
+    }
+
+    /// The phase values are those of a trackpad. Apps use them for the swipe between pages and the bounce at the end of a list.
+    private static func postScroll(_ dx: Int16, _ dy: Int16, phase: Int64, momentum: Int64) {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0) else { return }
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+        event.post(tap: .cghidEventTap)
+        // A trackpad also sends a gesture event with each scroll event while the fingers are down. Not public API.
+        if phase != 0 { gesture(6, phase: phase, x: Double(dx) * 1.67, y: Double(dy) * 1.67) }
+    }
+
+    /// A gesture event (type 29). Kind 6 is scroll, 22 is smart zoom. Not public API.
+    static func gesture(_ kind: Int64, phase: Int64? = nil, x: Double = 0, y: Double = 0) {
+        guard let event = CGEvent(source: nil), let type = CGEventType(rawValue: 29), let kindField = CGEventField(rawValue: 110),
+              let phaseField = CGEventField(rawValue: 132), let xField = CGEventField(rawValue: 116), let yField = CGEventField(rawValue: 119) else { return }
+        event.type = type
+        event.setIntegerValueField(kindField, value: kind)
+        if let phase {
+            event.setIntegerValueField(phaseField, value: phase)
+            event.setDoubleValueField(xField, value: x)
+            event.setDoubleValueField(yField, value: y)
+        }
+        event.post(tap: .cgSessionEventTap)
     }
 
     private static var savedSource: TISInputSource?
