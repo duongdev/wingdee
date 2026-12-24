@@ -1,6 +1,6 @@
 # Remote desktop: use the Mac from far away
 
-Status: needs-triage
+Status: resolved
 Blocked by: none
 
 See the Mac screen on the phone and control it from outside the home network. This is a new product area and needs its own spec before any code.
@@ -48,3 +48,5 @@ Run on the owner's MacBook, macOS 27.3. The code is in `.scratch/v2/spikes/`.
 - **Sound (`tap.swift`): works.** A global process tap with `muteBehavior = .mutedWhenTapped` on a private aggregate device gave samples of a test sound (peak 0.2) after the permission prompt. The IO proc call waited until the prompt was answered. Not tested: that the speakers were silent.
 
 Decision from the owner: the privacy screen of version one is the safe way (physical displays mirror the virtual display, brightness 0).
+
+The spec and the slices are in `.scratch/remote-desktop/`.
