@@ -175,7 +175,7 @@ struct RemoteView: View {
             // Two lines, so the name keeps its room when the header also has the Cast button.
             VStack(alignment: .leading, spacing: 1) {
                 Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1)
-                if remote.connected { LatencyText(stats: remote.stats) } else { Text("Searching…").font(.caption).foregroundStyle(Theme.muted) }
+                if remote.connected { LatencyText(stats: remote.stats, away: remote.away) } else { Text("Searching…").font(.caption).foregroundStyle(Theme.muted) }
             }
             .layoutPriority(-1)
             Spacer(minLength: 8)
@@ -564,9 +564,10 @@ struct RemoteView: View {
 
 private struct LatencyText: View {
     @ObservedObject var stats: LinkStats
+    var away = false
 
     var body: some View {
-        Text(stats.latencyMs.map { "\($0) ms" } ?? " ").font(.caption).foregroundStyle(Theme.muted).monospacedDigit().lineLimit(1)
+        Text((away ? "Tailscale · " : "") + (stats.latencyMs.map { "\($0) ms" } ?? " ")).font(.caption).foregroundStyle(Theme.muted).monospacedDigit().lineLimit(1)
     }
 }
 

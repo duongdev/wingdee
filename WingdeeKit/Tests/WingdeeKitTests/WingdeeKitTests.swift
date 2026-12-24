@@ -241,3 +241,9 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(!Features.isOn(Features.raiseToTalk, in: store))
     #expect(Features.isSet(Features.raiseToTalk, in: store))
 }
+
+@Test func tailscaleAddressIsSelected() {
+    #expect(Tailscale.address(in: ["127.0.0.1", "192.168.1.20", "100.101.102.103"]) == "100.101.102.103")
+    #expect(Tailscale.address(in: ["100.63.0.1", "100.128.0.1", "10.0.0.2"]) == nil)
+    #expect(Tailscale.address(in: []) == nil)
+}

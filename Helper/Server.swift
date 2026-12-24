@@ -121,12 +121,19 @@ final class Server: ObservableObject {
         pending.values.forEach { $0.cancel() }
         pending = [:]
         tcp?.cancel(); udp?.cancel()
+        // The same port after each start: a phone that is away knows only the last port it saw.
+        let saved = NWEndpoint.Port(rawValue: UInt16(clamping: UserDefaults.standard.integer(forKey: "tcpPort")))
         guard let udp = try? NWListener(using: Secure.parameters(key: key, udp: true)),
-              let tcp = try? NWListener(using: Secure.parameters(key: key, udp: false)) else {
+              let tcp = saved.flatMap({ try? NWListener(using: Secure.parameters(key: key, udp: false), on: $0) }) ?? (try? NWListener(using: Secure.parameters(key: key, udp: false))) else {
             Log.add("listeners did not start")
             return
         }
-        tcp.stateUpdateHandler = { Log.add("tcp listener \($0), port \(tcp.port?.rawValue ?? 0)") }
+        tcp.stateUpdateHandler = { [weak self] in
+            Log.add("tcp listener \($0), port \(tcp.port?.rawValue ?? 0)")
+            if case .ready = $0, let port = tcp.port?.rawValue { UserDefaults.standard.set(Int(port), forKey: "tcpPort") }
+            // The saved port is in use: take any port.
+            if case .failed = $0, saved != nil { UserDefaults.standard.removeObject(forKey: "tcpPort"); self?.start() }
+        }
         udp.stateUpdateHandler = { Log.add("udp listener \($0), port \(udp.port?.rawValue ?? 0)") }
         self.udp = udp; self.tcp = tcp
         udp.newConnectionHandler = { [weak self] connection in
@@ -212,7 +219,8 @@ final class Server: ObservableObject {
 
     func sendHello() {
         guard let port = udp?.port?.rawValue else { return }
-        let hello = Command.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded))
+        let away = Tailscale.address(in: Tailscale.localAddresses()).flatMap { address in tcp?.port.map { "\(address):\($0.rawValue)" } }
+        let hello = Command.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded, away: away))
         clients.values.forEach { $0.send(hello) }
     }
 

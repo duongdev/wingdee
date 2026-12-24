@@ -75,9 +75,37 @@ public struct Hello: Codable, Equatable {
     public var inputAllowed: Bool
     /// False when the virtual microphone (BlackHole) is not loaded on the Mac.
     public var micReady: Bool
-    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool, inputAllowed: Bool, micReady: Bool) {
+    /// Where the phone finds this Mac when it is not on the same network: "address:port" on Tailscale. Nil when the Mac has no Tailscale.
+    public var away: String?
+    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool, inputAllowed: Bool, micReady: Bool, away: String? = nil) {
         self.name = name; self.udpPort = udpPort; self.modules = modules; self.canCast = canCast; self.casting = casting
-        self.inputAllowed = inputAllowed; self.micReady = micReady
+        self.inputAllowed = inputAllowed; self.micReady = micReady; self.away = away
+    }
+}
+
+public enum Tailscale {
+    /// The first address in 100.64.0.0/10, the range Tailscale gives its devices.
+    public static func address(in addresses: [String]) -> String? {
+        addresses.first {
+            let parts = $0.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+            return parts.count == 4 && parts[0] == 100 && (64...127).contains(parts[1])
+        }
+    }
+
+    /// The IPv4 addresses of this device.
+    public static func localAddresses() -> [String] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return [] }
+        defer { freeifaddrs(list) }
+        var out: [String] = []
+        var next = list
+        while let entry = next {
+            next = entry.pointee.ifa_next
+            guard let address = entry.pointee.ifa_addr, address.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 { out.append(String(cString: host)) }
+        }
+        return out
     }
 }
 

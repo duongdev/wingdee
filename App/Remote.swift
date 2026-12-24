@@ -13,6 +13,9 @@ final class Remote: ObservableObject {
     @Published var voiceRefused = 0
     /// The Mac refused this phone: another paired phone controls it.
     @Published var busy = false
+    /// The connection goes over Tailscale and not the local network.
+    @Published var away = false
+    private let path = NWPathMonitor()
 
     private var browser: NWBrowser?
     private var commands: CommandChannel?
@@ -27,6 +30,14 @@ final class Remote: ObservableObject {
 
     init() {
         link = Keychain.load("phone-link").flatMap { String(data: $0, encoding: .utf8) }.flatMap(PairingLink.init)
+        // Wi-Fi to mobile data, or Tailscale on: search again at once. A live connection that died is found by the ping.
+        path.pathUpdateHandler = { [weak self] _ in
+            guard let self, self.active, !self.connected else { return }
+            Log.add("network changed, search again")
+            self.teardown()
+            self.resume()
+        }
+        path.start(queue: .main)
     }
 
     func pair(_ link: PairingLink) {
@@ -34,12 +45,14 @@ final class Remote: ObservableObject {
         teardown()
         // If the Keychain refuses, the pairing still works until the app stops.
         _ = Keychain.save(Data(link.url.absoluteString.utf8), account: "phone-link")
+        UserDefaults.standard.removeObject(forKey: "awayAddress")
         self.link = link
         resume()
     }
 
     func forget() {
         _ = Keychain.save(nil, account: "phone-link")
+        UserDefaults.standard.removeObject(forKey: "awayAddress")
         link = nil
         suspend()
     }
@@ -59,6 +72,13 @@ final class Remote: ObservableObject {
         }
         browser.start(queue: .main)
         self.browser = browser
+        // shortcut: a slow Bonjour answer at home makes the phone use Tailscale until the next connect; race both paths if that hurts.
+        // Bonjour does not work over Tailscale. With no Mac found here after a moment, try the address the Mac gave last time.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.browser === browser, self.commands == nil, let saved = UserDefaults.standard.string(forKey: "awayAddress"),
+                  let split = saved.lastIndex(of: ":"), let port = NWEndpoint.Port(String(saved[saved.index(after: split)...])) else { return }
+            self.connect(to: .hostPort(host: NWEndpoint.Host(String(saved[..<split])), port: port), key: link.key, away: true)
+        }
     }
 
     /// Call when the app leaves the screen.
@@ -82,7 +102,7 @@ final class Remote: ObservableObject {
         pings = [:]
     }
 
-    private func connect(to endpoint: NWEndpoint, key: Data) {
+    private func connect(to endpoint: NWEndpoint, key: Data, away: Bool = false) {
         browser?.cancel(); browser = nil
         Log.add("connect to \(endpoint)")
         let channel = CommandChannel(NWConnection(to: endpoint, using: Secure.parameters(key: key, udp: false)))
@@ -94,6 +114,8 @@ final class Remote: ObservableObject {
             if !self.connected { Log.add("connected, hello from \(hello.name), udp port \(hello.udpPort)") }
             self.busy = false
             self.hello = hello
+            self.away = away
+            if let address = hello.away { UserDefaults.standard.set(address, forKey: "awayAddress") }
             self.connected = true
             if self.datagrams == nil { self.openDatagrams(for: channel.connection, port: hello.udpPort, key: key) }
         }
