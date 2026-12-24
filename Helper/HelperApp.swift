@@ -11,6 +11,19 @@ struct HelperApp: App {
             print(Server.storedLink()?.url.absoluteString ?? "")
             exit(0)
         }
+        // For test scripts: starts and stops the phone microphone path many times, as quick talks do, and counts the failures.
+        if CommandLine.arguments.contains("--mic-selftest") {
+            let mic = PhoneMic()
+            var failed = 0
+            for _ in 1...20 {
+                if !mic.start() { failed += 1 }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+                mic.stop()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            }
+            print("mic selftest: \(failed) of 20 starts failed")
+            exit(failed == 0 ? 0 : 1)
+        }
         #endif
     }
 

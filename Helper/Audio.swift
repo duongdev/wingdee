@@ -84,22 +84,36 @@ final class PhoneMic {
 
     /// Sends the engine output to BlackHole and starts it. False if the output is any other device: then nothing plays.
     private func openOutput() -> Bool {
-        guard var device = AudioDevices.blackHole, let unit = engine.outputNode.audioUnit else { return false }
+        guard let device = AudioDevices.blackHole, let unit = engine.outputNode.audioUnit else { return false }
         engine.stop()
-        let size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, size) == noErr else { return false }
         if player.engine == nil { engine.attach(player) }
         engine.connect(player, to: engine.mainMixerNode, format: format)
-        do { try engine.start() } catch { return false }
-        // Check what the engine really uses. The phone voice must never come out of the Mac speakers.
-        var current = AudioDeviceID(0), currentSize = size
-        guard AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &currentSize) == noErr, current == device else {
+        _ = select(device, on: unit)
+        do { try engine.start() } catch {
+            Log.add("phone microphone: engine did not start: \(error.localizedDescription)")
+            return false
+        }
+        // The change of the default input makes the engine go back to the default output (the speakers) when it starts.
+        // So set the device again on the running engine, then check what it really uses: the phone voice must never come out of the Mac speakers.
+        for _ in 0..<3 where current(of: unit) != device { _ = select(device, on: unit) }
+        guard current(of: unit) == device, engine.isRunning else {
+            Log.add("phone microphone: output stayed on \(AudioDevices.name(current(of: unit) ?? 0)), stopped")
             engine.stop()
             return false
         }
         player.play()
-        Log.add("phone microphone: plays into \(AudioDevices.name(current))")
+        Log.add("phone microphone: plays into \(AudioDevices.name(device))")
         return true
+    }
+
+    private func select(_ device: AudioDeviceID, on unit: AudioUnit) -> Bool {
+        var device = device
+        return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
+    }
+
+    private func current(of unit: AudioUnit) -> AudioDeviceID? {
+        var device = AudioDeviceID(0), size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        return AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &size) == noErr ? device : nil
     }
 
     func stop() {

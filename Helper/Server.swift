@@ -259,7 +259,13 @@ final class Server: ObservableObject {
             // The input must be BlackHole before the module starts to listen.
             // Without BlackHole the module would listen to the wrong microphone, so it does not start.
             if !module.usesMic { mic.stop() }
-            if module.usesMic, !mic.start() { Log.add("voice \(module.name): no BlackHole device"); activeModule = nil; return }
+            if module.usesMic, !mic.start() {
+                Log.add("voice \(module.name): the phone microphone path did not start")
+                activeModule = nil
+                // Tell the phones, so the talk button does not show "listening" while the Mac hears nothing.
+                clients.values.forEach { $0.send(.voice(id: id, on: false)) }
+                return
+            }
             Log.add("voice \(module.name): on")
             ModuleRunner.run(module.start)
         } else {

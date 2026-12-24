@@ -93,6 +93,10 @@ struct RemoteView: View {
             if connected { Haptic.success() } else { Haptic.warning(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop() }
         }
         // The system can take a touch away with no "ended" event. Do not leave the pointer or the microphone on.
+        .onChange(of: remote.voiceRefused) { _, _ in
+            endTalk()
+            show("The Mac could not start the microphone. Try again.")
+        }
         .onChange(of: phase) { _, phase in
             if phase != .active { stopPointing(click: false); endTalk(); skipRelease = false }
         }

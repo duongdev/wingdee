@@ -9,6 +9,8 @@ final class Remote: ObservableObject {
     @Published var connected = false
     /// Changes each second. It has its own object, so only the latency text draws again and not the whole screen.
     let stats = LinkStats()
+    /// Counts up each time the Mac says that it could not start a voice module.
+    @Published var voiceRefused = 0
     /// The Mac refused this phone: another paired phone controls it.
     @Published var busy = false
 
@@ -87,6 +89,7 @@ final class Remote: ObservableObject {
         channel.onCommand = { [weak self, weak channel] command in
             guard let self, let channel else { return }
             if case .busy = command { Log.add("refused: another phone controls the Mac"); self.busy = true; return }
+            if case .voice(_, false) = command { Log.add("the Mac could not start the voice module"); self.voiceRefused += 1; return }
             guard case let .hello(hello) = command else { return }
             if !self.connected { Log.add("connected, hello from \(hello.name), udp port \(hello.udpPort)") }
             self.busy = false

@@ -88,6 +88,7 @@ public enum Command: Codable, Equatable {
     case mouse(button: MouseButton, down: Bool)
     case text(String)
     case key(code: UInt16, modifiers: Modifiers)
+    /// Mac to phone with `on` false: the Mac could not start this module.
     case voice(id: String, on: Bool)
     case voiceCancel(id: String)
     case cast(on: Bool)
