@@ -44,7 +44,15 @@ struct PadButton: Identifiable {
 struct PadEntry: Identifiable {
     let button: PadButton
     var wide = false
+    /// It starts a new line in the rows above and below the trackpad. The user sets the lines by drag.
+    var newLine = false
     var id: String { button.id }
+}
+
+/// Where a drag can drop: a line of a place. The places next to the scroll strip have one line.
+struct PadSpot: Hashable {
+    let place: PadPlace
+    var line = 0
 }
 
 /// Which buttons are in which place. One button is in one place at most, so a drag knows what it moves.
@@ -55,11 +63,11 @@ final class PadLayout: ObservableObject {
         var seen = Set<String>()
         for place in PadPlace.allCases {
             let stored = UserDefaults.standard.string(forKey: place.rawValue) ?? place.standard
-            // "space+" is the wide form of "space".
+            // "space+" is the wide form of "space". "/space" starts a new line.
             places[place] = stored.split(separator: ",").compactMap { part in
-                let id = part.hasSuffix("+") ? String(part.dropLast()) : String(part)
+                let id = String(part.drop { $0 == "/" }.prefix { $0 != "+" })
                 guard let button = PadButton.all.first(where: { $0.id == id }), seen.insert(id).inserted else { return nil }
-                return PadEntry(button: button, wide: part.hasSuffix("+"))
+                return PadEntry(button: button, wide: part.hasSuffix("+"), newLine: part.hasPrefix("/"))
             }
         }
     }
@@ -68,15 +76,55 @@ final class PadLayout: ObservableObject {
     func contains(_ id: String) -> Bool { places.values.contains { $0.contains { $0.id == id } } }
     func unused(in place: PadPlace) -> [PadButton] { PadButton.all.filter { button in !self[place].contains { $0.id == button.id } } }
 
-    /// Puts the buttons in `place`, before the button `before` or at the end. They leave the place they were in.
-    func move(_ ids: [String], to place: PadPlace, before: String? = nil) {
+    /// The lines of a place, as the user set them.
+    func lines(_ place: PadPlace) -> [[PadEntry]] {
+        self[place].reduce(into: []) { lines, entry in
+            if entry.newLine || lines.isEmpty { lines.append([entry]) } else { lines[lines.count - 1].append(entry) }
+        }
+    }
+
+    /// Puts the buttons in `place`: before the button `before`, or at the end of `line` (a line that does not exist yet is made),
+    /// or at the end of the place. They leave the place they were in.
+    func move(_ ids: [String], to place: PadPlace, line: Int? = nil, before: String? = nil) {
         // A drop on itself changes nothing.
         guard before.map({ !ids.contains($0) }) ?? true else { return }
+        // Found before the buttons leave: the line numbers change when a line gets empty.
+        var after: String?
+        var fresh = false
+        if before == nil, let line {
+            let lines = lines(place)
+            fresh = line >= lines.count
+            after = fresh ? nil : lines[line].last { !ids.contains($0.id) }?.id
+            // The end of a line that has only these buttons: they are there already.
+            if !fresh, after == nil { return }
+        }
         let all = places.values.flatMap { $0 }
-        let moved = ids.compactMap { id in all.first { $0.id == id } ?? PadButton.all.first { $0.id == id }.map { PadEntry(button: $0) } }
-        for key in PadPlace.allCases { places[key]?.removeAll { ids.contains($0.id) } }
-        let index = before.flatMap { id in places[place]?.firstIndex { $0.id == id } } ?? places[place]?.count ?? 0
-        places[place, default: []].insert(contentsOf: moved, at: index)
+        var moved = ids.compactMap { id in all.first { $0.id == id } ?? PadButton.all.first { $0.id == id }.map { PadEntry(button: $0) } }
+        guard !moved.isEmpty else { return }
+        for index in moved.indices { moved[index].newLine = false }
+        for key in PadPlace.allCases {
+            // When the first button of a line leaves, the next one starts the line.
+            var starts = false
+            places[key] = self[key].compactMap { entry in
+                if ids.contains(entry.id) { starts = starts || entry.newLine; return nil }
+                var entry = entry
+                if starts { entry.newLine = true; starts = false }
+                return entry
+            }
+        }
+        var list = self[place]
+        if let index = list.firstIndex(where: { $0.id == before }) {
+            // Before the first button of a line: the moved one starts that line now.
+            moved[0].newLine = list[index].newLine
+            list[index].newLine = false
+            list.insert(contentsOf: moved, at: index)
+        } else if let index = list.firstIndex(where: { $0.id == after }) {
+            list.insert(contentsOf: moved, at: index + 1)
+        } else {
+            moved[0].newLine = fresh
+            list.append(contentsOf: moved)
+        }
+        places[place] = list
         save()
     }
 
@@ -92,7 +140,7 @@ final class PadLayout: ObservableObject {
 
     private func save() {
         for place in PadPlace.allCases {
-            UserDefaults.standard.set(self[place].map { $0.id + ($0.wide ? "+" : "") }.joined(separator: ","), forKey: place.rawValue)
+            UserDefaults.standard.set(self[place].map { ($0.newLine ? "/" : "") + $0.id + ($0.wide ? "+" : "") }.joined(separator: ","), forKey: place.rawValue)
         }
     }
 }
@@ -231,10 +279,11 @@ struct PadReorder: ViewModifier {
 
     func body(content: Content) -> some View {
         if editing {
-            content.reorderContainer(for: PadEntry.self, in: PadPlace.self) { difference in
+            content.reorderContainer(for: PadEntry.self, in: PadSpot.self) { difference in
                 var before: String?
                 if case .before(let id) = difference.destination.position { before = id }
-                layout.move(difference.sources, to: difference.destination.collectionID, before: before)
+                let spot = difference.destination.collectionID
+                layout.move(difference.sources, to: spot.place, line: spot.line, before: before)
             }
         } else {
             content

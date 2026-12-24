@@ -72,7 +72,7 @@ struct RemoteView: View {
                             Spacer(minLength: 0)
                             // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
-                            if editing || !shown(.quick, keyboard: compact).isEmpty { padRow(.quick, height: 44, keyboard: compact) }
+                            if editing || !shown(layout[.quick], keyboard: compact).isEmpty { padRow(.quick, height: 44, keyboard: compact) }
                         }
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
@@ -80,7 +80,7 @@ struct RemoteView: View {
                                     .overlay(alignment: .top) { if editing { resizeHandle(base: geo.size.height - 80) } }
                                 if !stripInColumn { stripColumn.frame(width: 52) }
                             }
-                            if editing || !shown(.below, keyboard: compact).isEmpty { padRow(.below, height: 52, keyboard: compact) }
+                            if editing || !shown(layout[.below], keyboard: compact).isEmpty { padRow(.below, height: 52, keyboard: compact) }
                             holdRow.disabled(editing).opacity(editing ? 0.35 : 1)
                         }
                         // Upright and unfolded, the keys take the top, so the controls get less.
@@ -226,7 +226,7 @@ struct RemoteView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Edit buttons").font(.subheadline.weight(.semibold))
-                Text("Hold and drag to move. Tap for wide.").font(.caption).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
+                Text("Hold and drag to move, also to another line. Tap for wide.").font(.caption).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer(minLength: 8)
             Button { editing = false; Haptic.success() } label: {
@@ -239,12 +239,22 @@ struct RemoteView: View {
 
     /// A row of the buttons the user selected, above or below the trackpad. The last one is nearest the thumb.
     private func padRow(_ place: PadPlace, height: CGFloat, keyboard: Bool) -> some View {
-        let shown = shown(place, keyboard: keyboard)
-        return HStack(alignment: .top, spacing: 8) {
-            WeightedRow(weights: shown.map { $0.wide ? 2 : 1 }) {
-                entries(place, shown) { tile($0, keyboard: keyboard).frame(height: height) }
+        let lines = layout.lines(place)
+        return VStack(spacing: 8) {
+            ForEach(Array(lines.indices), id: \.self) { line in
+                let shown = shown(lines[line], keyboard: keyboard)
+                if !shown.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        // A line with too many buttons still goes to a second line: a button is not made too small.
+                        WeightedRow(weights: shown.map { $0.wide ? 2 : 1 }) {
+                            entries(PadSpot(place: place, line: line), shown) { tile($0, keyboard: keyboard).frame(height: height) }
+                        }
+                        if editing { addMenu(place, line: line, buttons: layout.unused(in: place)).frame(width: 44, height: height) }
+                    }
+                }
             }
-            if editing { addMenu(place).frame(width: 44, height: height) }
+            // Any button, also one of this place: this is how a button gets a line of its own.
+            if editing { addMenu(place, line: lines.count, buttons: PadButton.all, title: "New line").frame(height: 32) }
         }
         .buttonStyle(.plain)
     }
@@ -252,21 +262,21 @@ struct RemoteView: View {
     /// The scroll strip with the buttons the user put above and below it.
     private var stripColumn: some View {
         VStack(spacing: 8) {
-            if editing { addMenu(.stripTop).frame(height: 36) }
+            if editing { addMenu(.stripTop, buttons: layout.unused(in: .stripTop)).frame(height: 36) }
             stripStack(.stripTop)
             ScrollStrip(remote: remote).disabled(editing).opacity(editing ? 0.35 : 1)
             stripStack(.stripBottom)
-            if editing { addMenu(.stripBottom).frame(height: 36) }
+            if editing { addMenu(.stripBottom, buttons: layout.unused(in: .stripBottom)).frame(height: 36) }
         }
         .buttonStyle(.plain)
     }
 
     /// Its own stack: buttons that can be dragged must be the only content of their container.
     @ViewBuilder private func stripStack(_ place: PadPlace) -> some View {
-        let shown = shown(place, keyboard: !showKeys)
+        let shown = shown(layout[place], keyboard: !showKeys)
         if !shown.isEmpty {
             VStack(spacing: 8) {
-                entries(place, shown) { entry in
+                entries(PadSpot(place: place), shown) { entry in
                     tile(entry, keyboard: true).frame(height: (entry.id == PadButton.talk.id ? 84 : 48) * (entry.wide ? 1.6 : 1))
                 }
             }
@@ -274,8 +284,8 @@ struct RemoteView: View {
     }
 
     /// The buttons of a place that have something to show now. Edit mode shows all of them.
-    private func shown(_ place: PadPlace, keyboard: Bool) -> [PadEntry] {
-        layout[place].filter { entry in
+    private func shown(_ entries: [PadEntry], keyboard: Bool) -> [PadEntry] {
+        entries.filter { entry in
             if editing { return true }
             switch entry.id {
             case PadButton.talk.id: return module != nil
@@ -288,9 +298,9 @@ struct RemoteView: View {
     }
 
     /// They can be dragged only in edit mode.
-    @ViewBuilder private func entries(_ place: PadPlace, _ shown: [PadEntry], @ViewBuilder content: @escaping (PadEntry) -> some View) -> some View {
+    @ViewBuilder private func entries(_ spot: PadSpot, _ shown: [PadEntry], @ViewBuilder content: @escaping (PadEntry) -> some View) -> some View {
         if editing {
-            ForEach(shown) { content($0) }.reorderable(collectionID: place)
+            ForEach(shown) { content($0) }.reorderable(collectionID: spot)
         } else {
             ForEach(shown) { content($0) }
         }
@@ -302,12 +312,14 @@ struct RemoteView: View {
             Group {
                 if entry.id == PadButton.talk.id { padLabel("Talk") } else { padLabel(entry.button.cap) }
             }
+            // Room for the remove badge inside the tile: a drag lifts only what is inside, and cut a badge that hung out.
+            .padding([.top, .leading], 8)
             .overlay(alignment: .topLeading) {
                 Button { layout.remove(entry.id); Haptic.tick() } label: {
                     Image(systemName: "minus.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .red)
                         .frame(width: 32, height: 32)
                 }
-                .offset(x: -9, y: -9)
+                .offset(x: -5, y: -5)
                 .accessibilityLabel("Remove \(entry.button.name)")
             }
             .onTapGesture { layout.toggleWide(entry.id); Haptic.tick() }
@@ -319,18 +331,21 @@ struct RemoteView: View {
         }
     }
 
-    private func addMenu(_ place: PadPlace) -> some View {
+    private func addMenu(_ place: PadPlace, line: Int? = nil, buttons: [PadButton], title: String? = nil) -> some View {
         Menu {
-            ForEach(layout.unused(in: place)) { button in
-                Button("\(button.cap)  \(button.name)") { layout.move([button.id], to: place); Haptic.tick() }
+            ForEach(buttons) { button in
+                Button("\(button.cap)  \(button.name)") { layout.move([button.id], to: place, line: line); Haptic.tick() }
             }
         } label: {
-            Image(systemName: "plus").font(.subheadline.weight(.bold))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(Theme.ok)
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.ok, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
+            HStack(spacing: 6) {
+                Image(systemName: "plus").font(.subheadline.weight(.bold))
+                if let title { Text(title).font(.caption.weight(.semibold)) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(Theme.ok)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.ok, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
         }
-        .accessibilityLabel("Add a button, \(place.title)")
+        .accessibilityLabel(title.map { "\($0), \(place.title)" } ?? "Add a button, \(place.title)")
     }
 
     /// `keyboard` is false where the keys are on screen already: then the Keyboard button is not shown.
