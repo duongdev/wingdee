@@ -151,7 +151,7 @@ struct RemoteView: View {
         }
         // A toast: a message must not move the controls.
         .overlay(alignment: .top) {
-            if let status { statusLine.padding(.top, 64).padding(.horizontal, 24).transition(.move(edge: .top).combined(with: .opacity)).id(status).allowsHitTesting(false) }
+            if let status { statusLine.padding(.top, 64).padding(.horizontal, 24).transition(.opacity).allowsHitTesting(false) }
         }
         .animation(.snappy(duration: 0.25), value: status)
         .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }

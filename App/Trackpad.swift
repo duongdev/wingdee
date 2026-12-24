@@ -159,8 +159,10 @@ struct Trackpad: UIViewRepresentable {
             if pan.state == .began {
                 // Two fingers that start at the right edge and move left: Notification Centre, as on a Mac trackpad.
                 let width = pan.view?.bounds.width ?? 0, v = pan.velocity(in: pan.view)
-                let atEdge = (0..<pan.numberOfTouches).contains { pan.location(ofTouch: $0, in: pan.view).x > width - 28 }
-                edgeSwipe = twoFingers == .scroll && atEdge && v.x < 0 && abs(v.x) > abs(v.y)
+                // The gesture starts after the fingers moved some points, so the move is taken off. 56 points: a finger is wide, and its centre is not at the edge.
+                let moved = pan.translation(in: pan.view).x
+                let atEdge = (0..<pan.numberOfTouches).contains { pan.location(ofTouch: $0, in: pan.view).x - moved > width - 56 }
+                edgeSwipe = twoFingers != .pinch && atEdge && v.x < 0 && abs(v.x) > abs(v.y)
                 if edgeSwipe { remote.send(.system(.notifications)); Haptic.firm() }
             }
             if pan.state == .ended || pan.state == .cancelled || pan.state == .failed {
