@@ -39,6 +39,9 @@ struct RemoteView: View {
     @State private var raised = false
     @StateObject private var layout = PadLayout()
     @State private var editing = false
+    /// The trackpad covers the whole screen.
+    @State private var padFull = false
+    @Namespace private var padSpace
     /// The reach value when a drag on the resize handle started.
     @State private var reachStart: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -94,7 +97,9 @@ struct RemoteView: View {
                         }
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
-                                trackpad.disabled(editing).opacity(editing ? 0.35 : 1)
+                                // In full screen the trackpad is in an overlay. Its place here stays, so the layout does not jump.
+                                Group { if padFull { Color.clear } else { trackpad.matchedGeometryEffect(id: "pad", in: padSpace) } }
+                                    .disabled(editing).opacity(editing ? 0.35 : 1)
                                     .overlay(alignment: .top) { if editing { resizeHandle(base: geo.size.height - 80) } }
                                 if !stripInColumn { stripColumn.frame(width: 52) }
                             }
@@ -122,8 +127,16 @@ struct RemoteView: View {
         .background(Theme.ground.ignoresSafeArea())
         // After a cancel the gesture is watched again: the person can still send when ready.
         .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }
+        .overlay {
+            if padFull {
+                ZStack {
+                    Theme.ground.ignoresSafeArea().transition(.opacity)
+                    trackpad.matchedGeometryEffect(id: "pad", in: padSpace).padding(8)
+                }
+            }
+        }
         .sheet(isPresented: $showSettings) {
-            SettingsSheet { endTalk(); stopPointing(click: false); showKeys = false; editing = true }.environmentObject(layout)
+            SettingsSheet { endTalk(); stopPointing(click: false); showKeys = false; padFull = false; editing = true }.environmentObject(layout)
         }
         .onChange(of: remote.connected) { _, connected in
             if connected { Haptic.success() } else { Haptic.warning(); sendGesture.stop(); cancelSend(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop(); dictation.stop() }
@@ -224,6 +237,19 @@ struct RemoteView: View {
                 .accessibilityHint("Move with one finger. Tap to click. Press and hold to drag.")
                 .accessibilityAction(named: "Click") { remote.click(.left) }
                 .accessibilityAction(named: "Right click") { remote.click(.right) }
+        }
+        .overlay(alignment: .topLeading) {
+            if !editing {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.32)) { padFull.toggle() }
+                    Haptic.tap()
+                } label: {
+                    Image(systemName: padFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).frame(width: 48, height: 48)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(padFull ? "Small trackpad" : "Full screen trackpad")
+            }
         }
     }
 
