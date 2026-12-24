@@ -26,7 +26,9 @@ struct RemoteView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 600
+            let compact = geo.size.width < 600
+            // Unfolded and turned upright: too narrow for two halves, so the keys go above the controls.
+            let wide = !compact && geo.size.width > geo.size.height
             // Duo closed: the status bar is a column on the right. The scroll strip goes below it, under the right thumb.
             let side = geo.safeAreaInsets.trailing
             let stripInColumn = side >= 60
@@ -38,22 +40,24 @@ struct RemoteView: View {
                 }
                 VStack(spacing: 12) {
                     header
-                    if showKeys && !wide {
+                    if showKeys && compact {
                         // The system keyboard covers the lower half, so the keys go to the top.
                         KeyboardPanel(remote: remote, autofocus: true) { showKeys = false }
                             .frame(maxHeight: .infinity, alignment: .top)
                     } else {
+                        if !compact && !wide { KeyboardPanel(remote: remote, autofocus: false) }
                         // Everything the thumb must reach is in the lower part. The top is only for reading.
                         statusLine.frame(maxHeight: .infinity, alignment: .bottom)
                         VStack(spacing: 12) {
-                            smallRow(keyboardButton: !wide)
+                            smallRow(keyboardButton: compact)
                             HStack(spacing: 8) {
                                 trackpad
                                 if !stripInColumn { ScrollStrip(remote: remote).frame(width: 52) }
                             }
                             holdRow
                         }
-                        .frame(height: max(300, (geo.size.height - 80) * reach))
+                        // Upright and unfolded, the keys take the top, so the controls get less.
+                        .frame(height: max(300, (geo.size.height - 80) * reach * (!compact && !wide ? 0.72 : 1)))
                     }
                 }
                 if stripInColumn {
