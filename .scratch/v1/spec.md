@@ -14,7 +14,7 @@ iPhone remote for a Mac that shows on a far screen or TV. Personal tool first, o
 - Pairing: the helper shows a QR code and a 6-digit code. After pairing the link is encrypted and only the paired phone is accepted.
 - First screen: one remote surface, no menu. The large area is always a trackpad. A hold button turns on tilt. Talk and keyboard buttons. The app reconnects automatically.
 - Tilt mouse: pointer model, like a TV remote. Change of yaw and pitch moves the cursor while the clutch is held. A tap on the clutch is a click.
-- Trackpad: one-finger move, tap to click, two-finger tap for right click, two-finger drag to scroll, double-tap-hold to drag.
+- Trackpad: one-finger move, tap to click, two-finger tap for right click, two-finger drag to scroll, press-and-hold to drag.
 - Keyboard: a text field in the app sends text to the Mac, so any iPhone keyboard (Spokenly) works. A row of special keys: Esc, Tab, Return, Delete, arrows, Cmd, Opt, Ctrl, Shift.
 - Voice modules: config entries, not code. Fields: name, start action (key shortcut or URL), stop action, mode (hold or toggle), uses phone microphone. Defaults: Skydive (`Control+Space`, `Esc Esc`, mic) and Spokenly (`spokenly://start`, `spokenly://stop`, mic). With no module, the talk button is hidden.
 - Microphone: the app streams audio to the helper, which plays it into BlackHole. The helper sets BlackHole as default input only while talk is active and then restores the previous input.

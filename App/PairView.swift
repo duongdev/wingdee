@@ -12,15 +12,15 @@ struct PairView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Pair with your Mac").font(.system(size: 30, weight: .bold))
+                Text("Pair with your Mac").font(.largeTitle.weight(.bold))
                 Text("Open Wingdee Helper in the Mac menu bar. Select Settings, then Pair a phone. Scan the QR code it shows.")
-                    .font(.system(size: 15)).foregroundStyle(Theme.muted)
+                    .font(.subheadline).foregroundStyle(Theme.muted)
                 Group {
                     if canScan {
                         Scanner { text in pair(text) }
                     } else {
                         Text("The camera is not available. Paste the pairing link below.")
-                            .font(.system(size: 14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding()
+                            .font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -31,7 +31,7 @@ struct PairView: View {
                 .frame(maxWidth: .infinity)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Or paste the pairing link").font(.system(size: 13, weight: .semibold))
+                    Text("Or paste the pairing link").font(.footnote.weight(.semibold))
                     TextField("wingdee://pair…", text: $pasted)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(.horizontal, 16).frame(height: 52)
@@ -39,17 +39,17 @@ struct PairView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(failed ? Theme.talk : Theme.line))
                     if failed {
                         Text("This is not a Wingdee pairing link. Copy it again from the helper.")
-                            .font(.system(size: 13)).foregroundStyle(Theme.talk)
+                            .font(.footnote).foregroundStyle(Theme.talk)
                     }
                 }
                 Button { pair(pasted) } label: {
-                    Text("Pair").font(.system(size: 16, weight: .bold)).frame(maxWidth: .infinity, minHeight: 56)
+                    Text("Pair").font(.body.weight(.bold)).frame(maxWidth: .infinity, minHeight: 56)
                         .foregroundStyle(Theme.onPoint)
                         .background(Theme.point, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .disabled(pasted.isEmpty).opacity(pasted.isEmpty ? 0.5 : 1)
                 Text("Your phone and Mac must be on the same Wi-Fi.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity)
+                    .font(.caption).foregroundStyle(Theme.muted).frame(maxWidth: .infinity)
             }
             .padding(24)
             .frame(maxWidth: 560)

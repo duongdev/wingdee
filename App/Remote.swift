@@ -15,6 +15,7 @@ final class Remote: ObservableObject {
     private var pingTimer: Timer?
     private var pings: [UInt32: Date] = [:]
     private var nextPing: UInt32 = 0
+    private var lastPong = Date()
     private var active = false
     private var remainder = CGPoint.zero
     private var scrollRemainder = CGPoint.zero
@@ -24,13 +25,16 @@ final class Remote: ObservableObject {
     }
 
     func pair(_ link: PairingLink) {
-        Keychain.save(Data(link.url.absoluteString.utf8), account: "phone-link")
+        // The old Mac must lose this phone before the new key is used.
+        teardown()
+        // If the Keychain refuses, the pairing still works until the app stops.
+        _ = Keychain.save(Data(link.url.absoluteString.utf8), account: "phone-link")
         self.link = link
         resume()
     }
 
     func forget() {
-        Keychain.save(nil, account: "phone-link")
+        _ = Keychain.save(nil, account: "phone-link")
         link = nil
         suspend()
     }
@@ -69,6 +73,7 @@ final class Remote: ObservableObject {
     }
 
     private func connect(to endpoint: NWEndpoint, key: Data) {
+        browser?.cancel(); browser = nil
         let channel = CommandChannel(NWConnection(to: endpoint, using: Secure.parameters(key: key, udp: false)))
         channel.onCommand = { [weak self, weak channel] command in
             guard let self, let channel, case let .hello(hello) = command else { return }
@@ -90,12 +95,16 @@ final class Remote: ObservableObject {
         let channel = DatagramChannel(NWConnection(host: host, port: port, using: Secure.parameters(key: key, udp: true)))
         channel.onDatagram = { [weak self] datagram in
             guard let self, case let .pong(id) = datagram, let sent = self.pings.removeValue(forKey: id) else { return }
+            self.lastPong = Date()
             self.latencyMs = Int((Date().timeIntervalSince(sent) * 1000).rounded())
         }
         channel.start()
         datagrams = channel
+        lastPong = Date()
         pingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
+            // No answer for 4 seconds: the link is dead even if TCP has not noticed. Connect again.
+            if Date().timeIntervalSince(self.lastPong) > 4 { self.commands?.close(); return }
             self.nextPing &+= 1
             self.pings = self.pings.filter { Date().timeIntervalSince($0.value) < 5 }
             self.pings[self.nextPing] = Date()

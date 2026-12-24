@@ -2,7 +2,7 @@ name: Wingdee
 options:
   bundleIdPrefix: dev.duong
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
     macOS: "15.0"
 configFiles:
   Debug: Config.xcconfig
@@ -75,4 +75,3 @@ targets:
         LSUIElement: true
         NSLocalNetworkUsageDescription: Wingdee Helper lets your paired iPhone control this Mac on this Wi-Fi.
         NSBonjourServices: [_wingdee._tcp, _airplay._tcp]
-        NSAppleEventsUsageDescription: Wingdee Helper starts screen mirroring to your Apple TV.

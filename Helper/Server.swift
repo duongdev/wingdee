@@ -9,6 +9,8 @@ final class Server: ObservableObject {
     @Published var key: Data
     @Published var casting = false
     @Published var accessibility = AXIsProcessTrusted()
+    /// The Keychain refused the pairing key: the key changes on the next start and the phone must pair again.
+    @Published var keyNotSaved = false
     @Published var modules: [VoiceModule] { didSet { save(); sendHello() } }
     @Published var castTarget: String { didSet { UserDefaults.standard.set(castTarget, forKey: "castTarget"); sendHello() } }
 
@@ -17,7 +19,9 @@ final class Server: ObservableObject {
     private var commands: CommandChannel?
     private var datagrams: DatagramChannel?
     /// Connections whose handshake is not complete. They have not proved that they have the key.
-    private var pending: [ObjectIdentifier: AnyObject] = [:]
+    private var pending: [ObjectIdentifier: (channel: AnyObject, cancel: () -> Void)] = [:]
+    private var lastSeen = Date()
+    private var castBusy = false
     private let mic = PhoneMic()
     private var activeModule: String?
 
@@ -30,13 +34,25 @@ final class Server: ObservableObject {
             key = saved
         } else {
             let fresh = PairingLink.newKey()
-            Keychain.save(fresh, account: "helper-key")
+            keyNotSaved = !Keychain.save(fresh, account: "helper-key")
             key = fresh
         }
         let stored = UserDefaults.standard.data(forKey: "modules").flatMap { try? JSONDecoder().decode([VoiceModule].self, from: $0) }
         modules = stored ?? VoiceModule.defaults
         castTarget = UserDefaults.standard.string(forKey: "castTarget") ?? ""
+        mic.recoverInput()
         start()
+        if !accessibility { requestAccessibility() }
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            // The permission has no change notification.
+            if AXIsProcessTrusted() != self.accessibility { self.refreshStatus() }
+            // The phone pings each second. Silence means Wi-Fi dropped: release what it held.
+            if self.commands != nil, Date().timeIntervalSince(self.lastSeen) > 6 { self.dropPhone() }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.mic.stop()
+        }
     }
 
     #if DEBUG
@@ -52,7 +68,7 @@ final class Server: ObservableObject {
     /// A new key makes every paired phone unable to connect.
     func resetKey() {
         key = PairingLink.newKey()
-        Keychain.save(key, account: "helper-key")
+        keyNotSaved = !Keychain.save(key, account: "helper-key")
         start()
     }
 
@@ -61,12 +77,14 @@ final class Server: ObservableObject {
     }
 
     func refreshStatus() {
-        accessibility = AXIsProcessTrusted()
+        let trusted = AXIsProcessTrusted()
+        if trusted != accessibility { accessibility = trusted; sendHello() }
         objectWillChange.send()
     }
 
     private func start() {
         dropPhone()
+        pending.values.forEach { $0.cancel() }
         pending = [:]
         tcp?.cancel(); udp?.cancel()
         guard let udp = try? NWListener(using: Secure.parameters(key: key, udp: true)),
@@ -75,7 +93,9 @@ final class Server: ObservableObject {
         udp.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
             let channel = DatagramChannel(connection)
-            channel.onDatagram = { [weak self, weak channel] in self?.handle($0, from: channel) }
+            channel.onDatagram = { [weak self, weak channel] in
+                if let self, let channel, self.datagrams === channel { self.handle($0, from: channel) }
+            }
             channel.onReady = { [weak self, weak channel] in
                 guard let self, let channel, self.pending.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
                 self.datagrams?.connection.cancel()
@@ -92,6 +112,7 @@ final class Server: ObservableObject {
                 guard let self, let channel, self.pending.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
                 self.dropPhone()
                 self.commands = channel
+                self.lastSeen = Date()
                 self.phoneConnected = true
                 self.sendHello()
             }
@@ -113,7 +134,7 @@ final class Server: ObservableObject {
     /// Keeps a connection until its handshake completes, for 5 seconds at most.
     private func hold(_ channel: AnyObject, cancel: @escaping () -> Void) {
         let id = ObjectIdentifier(channel)
-        pending[id] = channel
+        pending[id] = (channel, cancel)
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             if self?.pending.removeValue(forKey: id) != nil { cancel() }
         }
@@ -133,14 +154,15 @@ final class Server: ObservableObject {
 
     func sendHello() {
         guard let port = udp?.port?.rawValue else { return }
-        commands?.send(.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting)))
+        commands?.send(.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded)))
     }
 
-    private func handle(_ datagram: Datagram, from channel: DatagramChannel?) {
+    private func handle(_ datagram: Datagram, from channel: DatagramChannel) {
+        lastSeen = Date()
         switch datagram {
         case let .move(dx, dy): Input.move(dx: dx, dy: dy)
         case let .scroll(dx, dy): Input.scroll(dx: dx, dy: dy)
-        case let .ping(id): channel?.send(.pong(id))
+        case let .ping(id): channel.send(.pong(id))
         case let .audio(pcm): mic.play(pcm)
         case .pong: break
         }
@@ -157,10 +179,12 @@ final class Server: ObservableObject {
             if activeModule == id { activeModule = nil; mic.stop() }
             ModuleRunner.run(module.cancel)
         case .cast:
-            guard !castTarget.isEmpty else { return }
-            Cast.toggle(target: castTarget, on: !casting) { [weak self] ok in
+            guard !castTarget.isEmpty, !castBusy else { return }
+            castBusy = true
+            Cast.toggle(target: castTarget) { [weak self] nowCasting in
                 guard let self else { return }
-                if ok { self.casting.toggle() }
+                self.castBusy = false
+                if let nowCasting { self.casting = nowCasting }
                 self.sendHello()
             }
         case .hello: break
@@ -173,7 +197,8 @@ final class Server: ObservableObject {
             if let other = activeModule, other != id { voice(id: other, on: false) }
             activeModule = id
             // The input must be BlackHole before the module starts to listen.
-            if module.usesMic { mic.start() }
+            // Without BlackHole the module would listen to the wrong microphone, so it does not start.
+            if module.usesMic, !mic.start() { activeModule = nil; return }
             ModuleRunner.run(module.start)
         } else {
             guard activeModule == id else { return }

@@ -33,7 +33,7 @@ import Testing
 }
 
 @Test func commandsRoundTrip() throws {
-    let hello = Hello(name: "Mac", udpPort: 5000, modules: [.init(id: "a", name: "Skydive", hold: true, usesMic: true, canCancel: true)], canCast: true, casting: false)
+    let hello = Hello(name: "Mac", udpPort: 5000, modules: [.init(id: "a", name: "Skydive", hold: true, usesMic: true, canCancel: true)], canCast: true, casting: false, inputAllowed: true, micReady: true)
     let cases: [Command] = [
         .hello(hello), .mouse(button: .right, down: true), .text("Đà Nẵng"),
         .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast,
@@ -46,6 +46,8 @@ import Testing
 @Test func pairingLinkRoundTrips() {
     let link = PairingLink(name: "Test's MacBook Pro", key: PairingLink.newKey())
     #expect(PairingLink(link.url.absoluteString) == link)
+    #expect(link.fingerprint.count == 7)
+    #expect(link.fingerprint != PairingLink(name: "x", key: PairingLink.newKey()).fingerprint)
     #expect(PairingLink("wingdee://pair?key=abcd") == nil)
     #expect(PairingLink("https://example.com") == nil)
 }
@@ -57,6 +59,16 @@ import Testing
     #expect(ModuleAction("cmd+shift+d") == .keys([KeyStroke(code: 2, modifiers: [.command, .shift])]))
     #expect(ModuleAction("spokenly://start") == .url(URL(string: "spokenly://start")!))
     #expect(ModuleAction("ctrl+nope") == nil)
+    #expect(ModuleAction("spokenly://start?mode_id=AbC") == .url(URL(string: "spokenly://start?mode_id=AbC")!))
+}
+
+@Test func typingDeltaCoversAppendDeleteAndReplace() {
+    #expect(typingDelta(old: "", new: "a") == (0, "a"))
+    #expect(typingDelta(old: "ab", new: "a") == (1, ""))
+    #expect(typingDelta(old: "teh ", new: "the ") == (3, "he "))
+    #expect(typingDelta(old: "same", new: "same") == (0, ""))
+    // Telex: "a" then "s" becomes "á". One delete, one precomposed letter.
+    #expect(typingDelta(old: "a", new: "a\u{0301}") == (1, "\u{00E1}"))
 }
 
 /// Proves TLS-PSK over TCP and DTLS-PSK over UDP work on this OS, and that a wrong key is refused.

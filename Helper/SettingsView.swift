@@ -22,6 +22,10 @@ struct SettingsView: View {
                 LabeledContent("BlackHole microphone") {
                     status(server.blackHoleLoaded, yes: "Ready", no: "Not loaded. Install BlackHole 2ch, then restart the Mac.")
                 }
+                if server.keyNotSaved {
+                    Label("The Keychain did not save the pairing key. After a restart of the helper, pair the phone again.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
                 Button("Pair a phone") { showPairing = true }
             }
             Section {
@@ -91,11 +95,16 @@ private struct ModuleRow: View {
     }
 
     private func action(_ title: String, _ text: Binding<String>) -> some View {
-        TextField(title, text: text, prompt: Text(title))
-            .labelsHidden()
-            .font(.system(.body, design: .monospaced))
-            .foregroundStyle(ModuleAction(text.wrappedValue) == nil ? .red : .primary)
-            .help(ModuleAction(text.wrappedValue) == nil ? "Not a valid shortcut or URL" : title)
+        let invalid = ModuleAction(text.wrappedValue) == nil
+        return HStack(spacing: 4) {
+            TextField(title, text: text, prompt: Text(title))
+                .labelsHidden()
+                .font(.system(.body, design: .monospaced))
+            if invalid {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    .help("Not a valid shortcut or URL").accessibilityLabel("\(title): not a valid shortcut or URL")
+            }
+        }
     }
 }
 
@@ -110,6 +119,7 @@ private struct PairingSheet: View {
                 Image(nsImage: image).interpolation(.none).resizable().frame(width: 240, height: 240)
                     .accessibilityLabel("Pairing QR code")
             }
+            Text("Check code: \(server.pairingLink.fingerprint)").font(.system(.title3, design: .monospaced))
             Text("This code is the key to your Mac. Do not share it.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Copy link") {

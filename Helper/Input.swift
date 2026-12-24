@@ -7,11 +7,13 @@ enum Input {
     private static var held: MouseButton?
     private static var lastDown = Date.distantPast
     private static var clickCount: Int64 = 1
+    private static var lastButton = MouseButton.left
 
     private static var location: CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
     static func move(dx: Int16, dy: Int16) {
         var bounds = CGRect.null
+        // shortcut: 16 displays at most.
         var displays = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
         CGGetActiveDisplayList(16, &displays, &count)
@@ -30,7 +32,8 @@ enum Input {
     static func mouse(_ button: MouseButton, down: Bool) {
         if down {
             // The click state makes two fast clicks a double-click.
-            clickCount = Date().timeIntervalSince(lastDown) < 0.35 ? clickCount + 1 : 1
+            clickCount = button == lastButton && Date().timeIntervalSince(lastDown) < 0.35 ? clickCount + 1 : 1
+            lastButton = button
             lastDown = Date()
             held = button
         } else {
@@ -57,10 +60,14 @@ enum Input {
     }
 
     static func type(_ text: String) {
-        let units = Array(text.utf16)
-        // One event carries at most 20 UTF-16 units.
-        for start in stride(from: 0, to: units.count, by: 20) {
-            let chunk = Array(units[start..<min(start + 20, units.count)])
+        // One event carries at most 20 UTF-16 units. Cut between characters, never inside an emoji.
+        var chunks: [[UniChar]] = [[]]
+        for character in text {
+            let units = Array(String(character).utf16)
+            if chunks[chunks.count - 1].count + units.count > 20 { chunks.append([]) }
+            chunks[chunks.count - 1] += units
+        }
+        for chunk in chunks where !chunk.isEmpty {
             for down in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else { continue }
                 event.flags = []

@@ -1,6 +1,7 @@
 import Foundation
 
-/// macOS virtual key codes (ANSI layout).
+/// macOS virtual key codes.
+// shortcut: ANSI (US) layout only; map through the current keyboard layout (UCKeyTranslate) if a shortcut letter lands wrong on another layout.
 public enum Key {
     public static let codes: [String: UInt16] = {
         var map: [String: UInt16] = [
@@ -31,7 +32,6 @@ public struct KeyStroke: Equatable {
     public init(code: UInt16, modifiers: Modifiers = []) { self.code = code; self.modifiers = modifiers }
 }
 
-/// What a voice module does on start or stop.
 public enum ModuleAction: Equatable {
     case none
     case url(URL)
@@ -39,12 +39,13 @@ public enum ModuleAction: Equatable {
 
     /// "ctrl+space", "esc esc" (a sequence), "spokenly://start", or empty.
     public init?(_ text: String) {
-        let text = text.trimmingCharacters(in: .whitespaces).lowercased()
-        if text.isEmpty { self = .none; return }
-        if text.contains("://") {
-            guard let url = URL(string: text), url.scheme != nil else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { self = .none; return }
+        if trimmed.contains("://") {
+            guard let url = URL(string: trimmed), url.scheme != nil else { return nil }
             self = .url(url); return
         }
+        let text = trimmed.lowercased()
         var strokes: [KeyStroke] = []
         for chord in text.split(separator: " ") {
             var parts = chord.split(separator: "+").map(String.init)

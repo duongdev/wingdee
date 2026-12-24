@@ -20,28 +20,37 @@ enum Cast {
 
     private static func role(_ element: AXUIElement) -> String { attr(element, kAXRoleAttribute) ?? "" }
 
-    /// Starts or stops mirroring to the Apple TV with this name. Calls back on the main queue with success.
-    static func toggle(target: String, on: Bool, done: @escaping (Bool) -> Void) {
+    /// Starts mirroring to the Apple TV with exactly this name, or stops it if it is on.
+    /// Calls back on the main queue with the new state, or nil if the TV was not found.
+    static func toggle(target: String, done: @escaping (Bool?) -> Void) {
         let previous = NSWorkspace.shared.frontmostApplication
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension")!)
         DispatchQueue.global(qos: .userInitiated).async {
-            let ok = run(target: target, on: on)
+            let state = run(target: target)
             DispatchQueue.main.async {
                 // Do not quit Settings: a quit right after the press stops the connection.
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.hide()
                 previous?.activate()
-                done(ok)
+                done(state)
             }
         }
     }
 
-    private static func run(target: String, on: Bool) -> Bool {
+    private static func all(_ element: AXUIElement, depth: Int = 0, where match: (AXUIElement) -> Bool) -> [AXUIElement] {
+        var hits = match(element) ? [element] : []
+        guard depth < 30, let children: [AXUIElement] = attr(element, kAXChildrenAttribute) else { return hits }
+        for child in children { hits += all(child, depth: depth + 1, where: match) }
+        return hits
+    }
+
+    // shortcut: the state comes from the menu mark before the press, not from a check after it; read the menu again after the press if the Cast button ever shows the wrong state.
+    private static func run(target: String) -> Bool? {
         var settings: NSRunningApplication?
         for _ in 0..<40 where settings == nil {
             settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
             if settings == nil { usleep(100_000) }
         }
-        guard let settings else { return false }
+        guard let settings else { return nil }
         // Settings finds AirPlay displays only while it is the front app.
         DispatchQueue.main.sync { _ = settings.activate() }
         let app = AXUIElementCreateApplication(settings.processIdentifier)
@@ -54,24 +63,19 @@ enum Cast {
             guard let add = find(app, where: { role($0) == "AXMenuButton" && (attr($0, kAXIdentifierAttribute) as String?) == "plus" }) else { continue }
             AXUIElementPerformAction(add, kAXPressAction as CFString)
             usleep(300_000)
-            let item = find(app) { element in
-                guard role(element) == "AXMenuItem", let title: String = attr(element, kAXTitleAttribute) else { return false }
-                return title.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
-            }
-            if let item {
-                let connected = !((attr(item, "AXMenuItemMarkChar") as String?) ?? "").isEmpty
-                if connected == on {
-                    closeMenus(app)
-                } else {
-                    AXUIElementPerformAction(item, kAXPressAction as CFString)
-                    // Give the connection time before Settings is hidden.
-                    sleep(2)
-                }
-                return true
+            let items = all(app) { role($0) == "AXMenuItem" && (attr($0, kAXTitleAttribute) as String?) == target }
+            // Two receivers with the same name: the screen must not go to the wrong one.
+            if items.count > 1 { closeMenus(app); return nil }
+            if let item = items.first {
+                let wasOn = !((attr(item, "AXMenuItemMarkChar") as String?) ?? "").isEmpty
+                AXUIElementPerformAction(item, kAXPressAction as CFString)
+                // Give the connection time before Settings is hidden.
+                sleep(2)
+                return !wasOn
             }
             closeMenus(app)
         }
-        return false
+        return nil
     }
 
     private static func closeMenus(_ app: AXUIElement) {

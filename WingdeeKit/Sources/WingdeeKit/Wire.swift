@@ -71,19 +71,22 @@ public struct Hello: Codable, Equatable {
     public var modules: [VoiceModuleInfo]
     public var canCast: Bool
     public var casting: Bool
-    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool) {
+    /// False until the helper has the Accessibility permission. Without it the Mac drops all input.
+    public var inputAllowed: Bool
+    /// False when the virtual microphone (BlackHole) is not loaded on the Mac.
+    public var micReady: Bool
+    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool, inputAllowed: Bool, micReady: Bool) {
         self.name = name; self.udpPort = udpPort; self.modules = modules; self.canCast = canCast; self.casting = casting
+        self.inputAllowed = inputAllowed; self.micReady = micReady
     }
 }
 
-/// Reliable, ordered messages.
 public enum Command: Codable, Equatable {
     // Mac to phone
     case hello(Hello)
     // Phone to Mac
     case mouse(button: MouseButton, down: Bool)
     case text(String)
-    /// A macOS virtual key code with modifiers.
     case key(code: UInt16, modifiers: Modifiers)
     case voice(id: String, on: Bool)
     case voiceCancel(id: String)

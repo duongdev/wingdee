@@ -8,14 +8,17 @@ struct RemoteView: View {
     @State private var mic = Mic()
     @State private var pointing = false
     @State private var pointStart = Date()
-    @State private var talking = false
+    @State private var talkingModule: VoiceModuleInfo?
+    @State private var notice: String?
     @State private var showKeys = false
     @State private var showSettings = false
     @AppStorage("voiceModule") private var moduleID = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
 
     private var modules: [VoiceModuleInfo] { remote.hello?.modules ?? [] }
     private var module: VoiceModuleInfo? { modules.first { $0.id == moduleID } ?? modules.first }
+    private var talking: Bool { talkingModule != nil }
 
     var body: some View {
         GeometryReader { geo in
@@ -46,9 +49,9 @@ struct RemoteView: View {
         .sheet(isPresented: $showKeys) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Type on the Mac").font(.system(size: 15, weight: .semibold))
+                    Text("Type on the Mac").font(.subheadline.weight(.semibold))
                     Spacer()
-                    Button("Done") { showKeys = false }.font(.system(size: 14, weight: .bold))
+                    Button("Done") { showKeys = false }.font(.subheadline.weight(.bold))
                 }
                 KeyboardPanel(remote: remote, autofocus: true)
                 Spacer(minLength: 0)
@@ -60,7 +63,11 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
         .onChange(of: remote.connected) { _, connected in
-            if !connected { stopPointing(click: false); talking = false; mic.stop() }
+            if !connected { stopPointing(click: false); talkingModule = nil; mic.stop() }
+        }
+        // The system can take a touch away with no "ended" event. Do not leave the pointer or the microphone on.
+        .onChange(of: phase) { _, phase in
+            if phase != .active { stopPointing(click: false); endTalk() }
         }
         .onDisappear { pointer.stop(); mic.stop() }
     }
@@ -70,14 +77,14 @@ struct RemoteView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Circle().fill(remote.connected ? Theme.ok : Theme.muted).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+            Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1)
             Text(remote.connected ? (remote.latencyMs.map { "\($0) ms" } ?? "") : "Searching…")
-                .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                .font(.footnote).foregroundStyle(Theme.muted)
             Spacer(minLength: 8)
             if remote.hello?.canCast == true {
                 let on = remote.hello?.casting == true
                 Button { remote.send(.cast) } label: {
-                    Label(on ? "Casting" : "Cast", systemImage: "airplayvideo").font(.system(size: 14, weight: .semibold))
+                    Label(on ? "Casting" : "Cast", systemImage: "airplayvideo").font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14).frame(height: 44)
                         .foregroundStyle(on ? Theme.ground : Theme.text)
                         .background(on ? Theme.text : Theme.surface, in: Capsule())
@@ -106,15 +113,15 @@ struct RemoteView: View {
                         Circle().fill(Theme.point).frame(width: 22, height: 22)
                             .offset(reduceMotion ? .zero : pointer.dot)
                     }
-                    Text("Pointer on").font(.system(size: 15, weight: .semibold))
-                    Text("Turn your wrist. Release to stop.").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    Text("Pointer on").font(.subheadline.weight(.semibold))
+                    Text("Turn your wrist. Release to stop.").font(.footnote).foregroundStyle(Theme.muted)
                 }
                 .accessibilityElement(children: .combine)
             } else {
                 VStack(spacing: 10) {
-                    Text("Trackpad").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text.opacity(0.8))
+                    Text("Trackpad").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.8))
                     Text("Move with one finger. Tap to click.\nScroll with two fingers.")
-                        .font(.system(size: 13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 }
                 .accessibilityHidden(true)
             }
@@ -131,7 +138,7 @@ struct RemoteView: View {
             // Fixed height: the buttons below never move when the status changes.
             HStack(spacing: 10) {
                 if talking { Waveform(animated: !reduceMotion).accessibilityHidden(true) }
-                Text(status).font(.system(size: 13, weight: .medium))
+                Text(status).font(.footnote.weight(.medium))
                     .foregroundStyle(talking ? Theme.talk : pointing ? Theme.point : Theme.muted)
             }
             .frame(height: 28)
@@ -158,14 +165,15 @@ struct RemoteView: View {
 
             HStack(spacing: 8) {
                 HoldButton(
-                    title: "Hold to point", subtitle: "Tap to click", activeTitle: "Pointing",
-                    tint: Theme.point, onTint: Theme.onPoint, isOn: pointing,
+                    title: "Hold to point", subtitle: "Tap to click", activeTitle: "Pointing", activeSubtitle: "Release to stop",
+                    tint: Theme.point, onTint: Theme.onPoint, isOn: pointing, pressToggles: false,
                     press: startPointing, release: { stopPointing(click: true) }
                 )
                 if let module {
                     HoldButton(
                         title: module.hold ? "Hold to talk" : "Tap to talk", subtitle: module.name, activeTitle: "Listening",
-                        tint: Theme.talk, onTint: Theme.onTalk, isOn: talking,
+                        activeSubtitle: module.hold ? "Release to stop" : "Tap to stop",
+                        tint: Theme.talk, onTint: Theme.onTalk, isOn: talking, pressToggles: !module.hold,
                         press: { module.hold ? beginTalk(module) : (talking ? endTalk() : beginTalk(module)) },
                         release: { if module.hold { endTalk() } }
                     )
@@ -176,7 +184,9 @@ struct RemoteView: View {
 
     private var status: String {
         if !remote.connected { return "Searching for your Mac on this Wi-Fi" }
-        if talking, let module { return "\(module.name) hears your phone" }
+        if remote.hello?.inputAllowed == false { return "On the Mac, allow Accessibility for Wingdee Helper" }
+        if let notice { return notice }
+        if let talkingModule { return "\(talkingModule.name) hears your phone" }
         if pointing { return "Tap the button for a click" }
         if remote.hello?.casting == true { return "Casting" }
         return module.map { "\($0.name) ready" } ?? "Connected"
@@ -188,8 +198,8 @@ struct RemoteView: View {
 
     private func smallLabel(_ title: String, caption: String?) -> some View {
         VStack(spacing: 2) {
-            if let caption { Text(caption).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted) }
-            Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            if let caption { Text(caption).font(.caption2.weight(.medium)).foregroundStyle(Theme.muted) }
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, minHeight: 52)
         .foregroundStyle(Theme.text)
@@ -216,16 +226,30 @@ struct RemoteView: View {
 
     private func beginTalk(_ module: VoiceModuleInfo) {
         guard !talking, remote.connected else { return }
-        talking = true
+        if module.usesMic, remote.hello?.micReady == false {
+            show("BlackHole is not loaded on the Mac. Restart the Mac.")
+            return
+        }
+        talkingModule = module
         remote.send(.voice(id: module.id, on: true))
-        if module.usesMic { mic.start { [remote] in remote.audio($0) } }
+        if module.usesMic {
+            mic.start(send: { [remote] in remote.audio($0) }, failed: {
+                endTalk()
+                show("Allow the microphone for Wingdee in iPhone Settings")
+            })
+        }
     }
 
     private func endTalk() {
-        guard talking, let module else { return }
-        talking = false
+        guard let module = talkingModule else { return }
+        talkingModule = nil
         mic.stop()
         remote.send(.voice(id: module.id, on: false))
+    }
+
+    private func show(_ text: String) {
+        notice = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if notice == text { notice = nil } }
     }
 }
 

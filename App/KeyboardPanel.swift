@@ -40,7 +40,7 @@ struct KeyboardPanel: View {
                     Button {
                         if let modifier = key.modifier { latched.formSymmetricDifference(modifier) } else if let code = key.code { press(code) }
                     } label: {
-                        Text(key.cap).font(.system(size: 14, weight: .semibold))
+                        Text(key.cap).font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 46)
                             .foregroundStyle(on ? Theme.ground : Theme.text)
                             .background(on ? Theme.text : Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -65,16 +65,16 @@ struct KeyboardPanel: View {
         // Return cleared the field: the text is already on the Mac, so do not delete it there.
         if clearing { clearing = false; return }
         guard old != new else { return }
-        let oldChars = Array(old), newChars = Array(new)
-        var common = 0
-        while common < oldChars.count, common < newChars.count, oldChars[common] == newChars[common] { common += 1 }
-        let added = String(newChars[common...]).precomposedStringWithCanonicalMapping
-        // A held modifier turns one typed letter into a shortcut, for example Command and C.
-        if !latched.isEmpty, oldChars.count == common, added.count == 1, let code = Key.codes[added.lowercased()] {
+        let (deletes, added) = typingDelta(old: old, new: new)
+        // A latched modifier turns one typed letter into a shortcut, for example Command and C.
+        if !latched.isEmpty, deletes == 0, added.count == 1, let code = Key.codes[added.lowercased()] {
             press(code)
+            // The letter was not typed on the Mac, so it must not stay in the field.
+            clearing = true
+            text = old
             return
         }
-        for _ in common..<oldChars.count { remote.send(.key(code: 51, modifiers: [])) }
+        for _ in 0..<deletes { remote.send(.key(code: 51, modifiers: [])) }
         if !added.isEmpty { remote.send(.text(added)) }
     }
 }

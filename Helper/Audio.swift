@@ -24,6 +24,7 @@ enum AudioDevices {
         return (name?.takeRetainedValue() as String?) ?? ""
     }
 
+    // shortcut: found by name; add a device picker in Settings if someone uses another virtual microphone.
     static var blackHole: AudioDeviceID? { all.first { name($0).contains("BlackHole") } }
 
     static var defaultInput: AudioDeviceID? {
@@ -46,11 +47,20 @@ final class PhoneMic {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-    private var previousInput: AudioDeviceID?
     private(set) var running = false
+    // shortcut: a device number is valid until the Mac restarts; store the device UID if a crash plus a restart ever leaves BlackHole selected.
+    private var previousInput: AudioDeviceID? {
+        get { (UserDefaults.standard.object(forKey: "previousInput") as? Int).map { AudioDeviceID($0) } }
+        set { UserDefaults.standard.set(newValue.map { Int($0) }, forKey: "previousInput") }
+    }
+
+    /// After a crash while talk was active, the input is still BlackHole. Put the saved one back.
+    func recoverInput() {
+        if let previousInput, AudioDevices.defaultInput == AudioDevices.blackHole { AudioDevices.defaultInput = previousInput }
+        previousInput = nil
+    }
 
     /// False when BlackHole is not loaded.
-    @discardableResult
     func start() -> Bool {
         guard !running, var device = AudioDevices.blackHole, let unit = engine.outputNode.audioUnit else { return running }
         guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr else { return false }
@@ -60,7 +70,7 @@ final class PhoneMic {
         }
         do { try engine.start() } catch { return false }
         player.play()
-        previousInput = AudioDevices.defaultInput
+        if AudioDevices.defaultInput != device { previousInput = AudioDevices.defaultInput }
         AudioDevices.defaultInput = device
         running = true
         return true
@@ -71,9 +81,7 @@ final class PhoneMic {
         running = false
         player.stop()
         engine.stop()
-        // Do not leave the Mac on BlackHole: put the user's microphone back.
-        if let previousInput, AudioDevices.defaultInput == AudioDevices.blackHole { AudioDevices.defaultInput = previousInput }
-        previousInput = nil
+        recoverInput()
     }
 
     /// 16 kHz mono Int16 little-endian PCM from the phone.

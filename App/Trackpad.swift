@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// One finger moves, tap clicks, two-finger tap is a right click, two fingers scroll, tap-then-hold drags.
+/// One finger moves, tap clicks, two-finger tap is a right click, two fingers scroll, press-and-hold drags.
 struct Trackpad: UIViewRepresentable {
     let remote: Remote
     @AppStorage("trackpadSpeed") private var speed = 1.6
@@ -21,8 +21,7 @@ struct Trackpad: UIViewRepresentable {
         let rightTap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.rightTap))
         rightTap.numberOfTouchesRequired = 2
         let drag = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.drag))
-        drag.numberOfTapsRequired = 1
-        drag.minimumPressDuration = 0.12
+        drag.minimumPressDuration = 0.35
         [move, scroll, tap, rightTap, drag].forEach(view.addGestureRecognizer)
         return view
     }
@@ -52,6 +51,7 @@ struct Trackpad: UIViewRepresentable {
         @objc func scroll(_ pan: UIPanGestureRecognizer) {
             let t = pan.translation(in: pan.view)
             pan.setTranslation(.zero, in: pan.view)
+            // 2 is the scroll gain, set by feel.
             remote.scroll(dx: t.x * 2, dy: t.y * 2)
         }
 

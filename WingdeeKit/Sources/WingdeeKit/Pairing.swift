@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -12,6 +13,12 @@ public struct PairingLink: Equatable {
         var bytes = [UInt8](repeating: 0, count: 32)
         precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
         return Data(bytes)
+    }
+
+    /// Six characters to compare by eye on the phone and the Mac. The name in a link proves nothing; this does.
+    public var fingerprint: String {
+        let hex = SHA256.hash(data: key).prefix(3).map { String(format: "%02X", $0) }.joined()
+        return "\(hex.prefix(3)) \(hex.suffix(3))"
     }
 
     public var url: URL {
@@ -48,11 +55,15 @@ public enum Keychain {
         return SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
-    @discardableResult
+    /// Nil deletes the item. False means the Keychain refused; the old item is then still there.
     public static func save(_ data: Data?, account: String) -> Bool {
         let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
-        SecItemDelete(query as CFDictionary)
-        guard let data else { return true }
+        guard let data else {
+            let status = SecItemDelete(query as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+        let update = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if update != errSecItemNotFound { return update == errSecSuccess }
         var item = query
         item[kSecValueData] = data
         item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
