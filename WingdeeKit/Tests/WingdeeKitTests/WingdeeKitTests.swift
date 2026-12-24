@@ -152,15 +152,26 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(last > 1.5 * 0.9)
 }
 
-@Test func dictationKeepsTextWhenTheRecognizerStartsOver() {
-    #expect(dictationDelta(old: "hello word", new: "hello world") == (1, "ld"))
-    #expect(dictationDelta(old: "I", new: "Hi there") == (1, "Hi there"))
-    let said = "open the settings window"
-    #expect(dictationDelta(old: said, new: "and close it") == (0, " and close it"))
-    // Starts over with the same first letters, and after a short text.
-    #expect(dictationDelta(old: said, new: "open it") == (0, " open it"))
-    #expect(dictationDelta(old: "Every time", new: "Every") == (5, ""))
-    #expect(dictationDelta(old: "Every time I pause", new: "And speak again") == (0, " And speak again"))
-    #expect(dictationDelta(old: "Hello there", new: "It") == (0, " It"))
-    #expect(dictationDelta(old: said, new: "") == (said.count, ""))
+@Test func dictationTypesOnlyFinishedPhrases() {
+    // A recognizer that starts over after each pause.
+    var buffer = DictationBuffer()
+    #expect(buffer.hear("Every", phraseEnd: false) == "")
+    #expect(buffer.hear("Every time I paws", phraseEnd: false) == "")
+    #expect(buffer.hear("Every time I pause", phraseEnd: true) == "Every time I pause ")
+    // The same end reported twice must not type twice.
+    #expect(buffer.hear("Every time I pause", phraseEnd: true) == "")
+    #expect(buffer.hear("And", phraseEnd: false) == "")
+    #expect(buffer.pending == "And")
+    #expect(buffer.hear("And speak again", phraseEnd: false) == "")
+    // It starts over with no phrase end: the old phrase is typed, not lost.
+    #expect(buffer.hear("It", phraseEnd: false) == "And speak again ")
+    #expect(buffer.hear("It works", phraseEnd: false) == "")
+    #expect(buffer.flush() == "It works ")
+    #expect(buffer.flush() == "")
+
+    // A recognizer that repeats all the text in each result.
+    var whole = DictationBuffer()
+    #expect(whole.hear("Open the settings", phraseEnd: true) == "Open the settings ")
+    #expect(whole.hear("Open the settings and close", phraseEnd: false) == "")
+    #expect(whole.hear("Open the settings and close it", phraseEnd: true) == "and close it ")
 }

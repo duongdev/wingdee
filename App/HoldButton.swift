@@ -12,6 +12,8 @@ struct HoldButton: View {
     let isOn: Bool
     /// True when a press alone turns the button on and off (tap mode). Then release does nothing.
     let pressToggles: Bool
+    /// Shown in the lower part of the button while it is on: the sound the microphone takes.
+    var level: MicLevel?
     let press: () -> Void
     let release: () -> Void
 
@@ -29,7 +31,13 @@ struct HoldButton: View {
         }
         .frame(maxWidth: .infinity, minHeight: 108)
         .foregroundStyle(isOn ? onTint : Theme.text)
-        .background(isOn ? tint : Theme.raised, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background {
+            ZStack {
+                isOn ? tint : Theme.raised
+                if isOn, let level { LevelWave(level: level).accessibilityHidden(true) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .gesture(DragGesture(minimumDistance: 0).updating($down) { _, down, _ in down = true })
         // One press and one release for each touch, whatever the owner does to isOn in between.

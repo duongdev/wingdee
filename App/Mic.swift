@@ -47,6 +47,8 @@ final class Mic {
         let source = input.outputFormat(forBus: 0)
         guard source.sampleRate > 0, let converter = AVAudioConverter(from: source, to: target) else { return false }
         input.installTap(onBus: 0, bufferSize: 1024, format: source) { [target] buffer, _ in
+            let level = buffer.level
+            DispatchQueue.main.async { MicLevel.shared.push(level) }
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * target.sampleRate / source.sampleRate) + 16
             guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
             var fed = false
@@ -80,6 +82,7 @@ final class Mic {
         wanted = false
         guard running else { return }
         running = false
+        MicLevel.shared.clear()
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

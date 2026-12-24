@@ -12,6 +12,8 @@ struct RemoteView: View {
     @State private var pointStart = Date()
     @State private var talkingModule: VoiceModuleInfo?
     @State private var notice: String?
+    /// The dictated phrase that is not finished, so not on the Mac yet.
+    @State private var heard = ""
     @State private var showKeys = false
     @State private var showSettings = false
     @State private var talkStart = Date()
@@ -199,6 +201,8 @@ struct RemoteView: View {
     private var statusLine: some View {
         Text(status ?? "").font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
             .multilineTextAlignment(.center)
+            // A long dictated phrase shows its newest words.
+            .lineLimit(2).truncationMode(.head)
             .frame(minHeight: 28)
             .accessibilityAddTraits(.updatesFrequently)
     }
@@ -226,7 +230,7 @@ struct RemoteView: View {
                     HoldButton(
                         title: module.hold ? "Hold to talk" : "Tap to talk", subtitle: module.hold ? "\(module.name) · tap to lock" : module.name,
                         activeTitle: "Listening", activeSubtitle: talkLocked || !module.hold ? "Tap to stop" : "Release to stop",
-                        tint: Theme.talk, onTint: Theme.onTalk, isOn: talking, pressToggles: true,
+                        tint: Theme.talk, onTint: Theme.onTalk, isOn: talking, pressToggles: true, level: MicLevel.shared,
                         press: {
                             // A press while it listens (locked) stops it. The release of that press must do nothing.
                             if talking { endTalk(); skipRelease = true } else { skipRelease = false; beginTalk(module); talkStart = Date() }
@@ -253,7 +257,7 @@ struct RemoteView: View {
     private var status: String? {
         if !remote.connected { return remote.busy ? "Another phone controls this Mac" : "Searching for your Mac on this Wi-Fi" }
         if remote.hello?.inputAllowed == false { return "On the Mac, allow Accessibility for Wingdee Helper" }
-        return notice
+        return notice ?? (heard.isEmpty ? nil : heard)
     }
 
     private func small(_ title: String, action: @escaping () -> Void) -> some View {
@@ -292,7 +296,7 @@ struct RemoteView: View {
         guard !talking, remote.connected else { return }
         if module.id == Dictation.module.id {
             talkingModule = module
-            dictation.start(remote: remote) { problem in
+            dictation.start(remote: remote, heard: { heard = $0 }) { problem in
                 // Also runs when the recognizer ends by itself, with no problem.
                 if talkingModule?.id == Dictation.module.id { talkingModule = nil; talkLocked = false }
                 if let problem { show(problem) }
