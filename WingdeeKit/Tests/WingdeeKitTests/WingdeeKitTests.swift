@@ -304,7 +304,9 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(report(400, 0, 0))
     // Not two steps in two seconds.
     #expect(!report(400, 0, 1))
-    #expect(report(nil, 4, 2))
+    // A few frames that wait are normal on a good path.
+    #expect(!report(nil, 3, 2))
+    #expect(report(nil, 5, 2))
     #expect(rate.bitRate == 2_500_000)
     for second in 3..<10 { #expect(!report(20, 0, Double(second))) }
     #expect(report(20, 0, 11))

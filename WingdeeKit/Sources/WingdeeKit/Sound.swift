@@ -99,7 +99,8 @@ public struct LinkRate: Equatable {
     /// Call one time each second. `lag`: how many milliseconds behind its best the phone shows frames, nil when the phone does not say.
     /// `backlog`: the most frames that waited to go out in that second. True when the step changed.
     public mutating func report(lag: Int?, backlog: Int, now: Double) -> Bool {
-        if (lag ?? 0) > 250 || backlog >= 3 {
+        // Seen on a good Wi-Fi at 60 frames: 3 frames wait for a moment. 5 is where the Mac starts to drop frames.
+        if (lag ?? 0) > 250 || backlog >= 5 {
             goodSince = nil
             guard step > 0, now - lastDown >= 2 else { return false }
             if now - lastUp < 6 { upWait = min(upWait * 2, 64) }
@@ -107,7 +108,7 @@ public struct LinkRate: Equatable {
             lastDown = now
             return true
         }
-        guard (lag ?? 0) < 100, backlog <= 1 else { goodSince = nil; return false }
+        guard (lag ?? 0) < 100, backlog <= 3 else { goodSince = nil; return false }
         let since = goodSince ?? now
         goodSince = since
         guard step < Self.steps.count - 1, now - since >= upWait else { return false }

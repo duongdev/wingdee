@@ -32,6 +32,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// The quality for this path. Main queue.
     private var rate = LinkRate()
     private var rateTimer: Timer?
+    private var rateQuiet = Date.distantPast
     private var worstBacklog = 0
     private var lag: (ms: Int, at: Date)?
     // Capture queue.
@@ -134,6 +135,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 InputLock.shared.start()
                 if !InputLock.shared.isOn { Log.add("the input lock went away: the session ends"); self.viewer?.cancel(); return }
             }
+            // The first seconds of a stream say nothing about the path: the first frame is large and the display settles.
+            guard Date() > self.rateQuiet else { self.worstBacklog = 0; return }
             let fresh = self.lag.flatMap { Date().timeIntervalSince($0.at) < 3 ? $0.ms : nil }
             let changed = self.rate.report(lag: fresh, backlog: self.dropping ? 9 : self.worstBacklog, now: Date().timeIntervalSinceReferenceDate)
             self.worstBacklog = 0
@@ -231,6 +234,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func capture() {
+        rateQuiet = Date().addingTimeInterval(5)
         guard stream == nil else { queue.async { self.wantKey = true }; return }
         run += 1
         let run = run
