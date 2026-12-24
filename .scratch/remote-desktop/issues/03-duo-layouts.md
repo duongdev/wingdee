@@ -31,3 +31,7 @@ From Apple's guidance (Human Interface Guidelines "Designing for iPhone Duo" and
 - Open and close arrive as size changes, not as a new scene. The inner screen ignores the supported orientations of the app.
 
 The approved boards are on the "Remote desktop" page of the design canvas (link in the session, not in the repo).
+
+## Status bar hidden (measured 2026-12-24)
+
+With `.statusBarHidden()` the time and Wi-Fi go away in every posture. Safe areas then: inner screen level 951 x 635 with no column at all; cover screen still keeps the column of 84 (the camera is there); inner screen upright still keeps 82 at the top. The Mac screen view hides the status bar and puts its buttons at the bottom of the column.

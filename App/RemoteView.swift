@@ -203,11 +203,12 @@ struct RemoteView: View {
             }
             let keys = KeyboardPanel(remote: remote, layout: layout, editing: false, autofocus: true) { sessionKeys = false }
             let column = VStack(spacing: 8) {
-                sessionButtons(tall: true)
+                // At the bottom: the system can add status items at the top, and they must not cover a button.
                 Spacer(minLength: 0)
+                sessionButtons(tall: true)
             }
-            // Under the time and Wi-Fi, and clear of the camera, which is at the top or at the bottom when the phone is turned.
-            .padding(.top, inColumn ? (landscape ? 104 : 170) : 0).padding(.bottom, inColumn && landscape ? 84 : 0)
+            // Clear of the camera, which is at the bottom of the column when the folded phone is turned one way.
+            .padding(.bottom, inColumn && landscape ? 84 : 0)
             HStack(spacing: 8) {
                 if lead { column.frame(width: geo.safeAreaInsets.leading - 14) }
                 if landscape {
@@ -241,6 +242,9 @@ struct RemoteView: View {
         }
         .background(Theme.ground.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
+        // The time and Wi-Fi go away. The system still keeps its column on a Duo, so the buttons use it.
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
     }
 
     /// End, then the buttons the user selected for this view (Settings > Buttons > Mac screen view).
