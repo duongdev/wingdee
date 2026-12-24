@@ -24,3 +24,17 @@ From the owner, 2026-12-24.
 - **Privacy:** while a session runs, the built-in display and all external displays show nothing.
 - **Unlock:** the phone keeps the Mac login password, protected by Face ID or Touch ID. The start of a session unlocks the Mac with no typing.
 - **End:** when the session ends, the Mac locks, the displays come back and the virtual display goes away.
+
+## Research, 2026-12-24
+
+From the web and one probe on macOS 27.3. Nothing below was run as a prototype.
+
+- **Virtual display:** `CGVirtualDisplay` is private API with no entitlement. The classes exist on macOS 27.3 (probed). BetterDisplay and force-hidpi use it on macOS 26 and 27, with HiDPI modes, and can make it the main display. A phone-shaped size is not confirmed: test it.
+- **Privacy screen:** no public API. Options, weakest risk first: (1) virtual display as main, physical displays as its mirror, brightness 0; (2) private `CGSConfigureDisplayEnabled`, which turns a panel fully off but leaves it off if the helper is killed; (3) a black cover window. Gamma tables are broken on some macOS 26 builds: do not use them alone.
+- **Unlock by typing:** not confirmed on macOS 14 to 27, and there are bad signs (lock screen restrictions added in 2026, lock screen changes in macOS 27). This is the top risk. Capture of the lock screen from a session app is also not confirmed. Both need a spike on the owner's Mac.
+- **Lock at the end:** no public API. `SACLockScreenImmediate` (private) is the common way.
+- **Login window after a restart:** needs a pre-login agent and a daemon. Out of scope for version one.
+- **Video:** ScreenCaptureKit to a VideoToolbox encoder with low-latency rate control, to `AVSampleBufferDisplayLayer` on the phone. HEVC low-latency works on Apple Silicon but is not in the docs: test at start, fall back to H.264. Estimates only: 40 to 80 ms on LAN or direct Tailscale, more through a Tailscale relay; 8 to 15 Mbit/s for sharp text.
+- **Sound:** a Core Audio process tap (macOS 14.2+) can mute the Mac speakers while it captures, which fits the privacy screen. It needs its own permission prompt. Start with PCM on LAN; a compressed codec for Tailscale.
+- **Network:** Bonjour does not work over Tailscale. The helper reads its own Tailscale address and name and gives them to the phone at pairing. The phone tries LAN first and Tailscale a moment later, and tries again when the network changes.
+- **Password on the phone:** a Keychain item with `.biometryCurrentSet`, this device only. It is lost when Face ID is set up again, so the app must offer to enter it again.
