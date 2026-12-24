@@ -143,6 +143,8 @@ public enum Command: Codable, Equatable {
     case screenSize(width: Int, height: Int)
     /// The login password of the Mac, to type at its lock screen. Only in a Mac screen session, one try for each lock. Never log this command.
     case unlock(password: String)
+    /// The phone wants the sound of the Mac in the Mac screen session, or not. The Mac speakers are silent while it is on. Off at the start of each session.
+    case screenSound(Bool)
     /// A double tap with two fingers.
     case smartZoom
     /// Mac to phone, before it closes the connection: another phone controls this Mac.

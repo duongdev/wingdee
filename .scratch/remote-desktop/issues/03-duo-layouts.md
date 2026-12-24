@@ -35,3 +35,7 @@ The approved boards are on the "Remote desktop" page of the design canvas (link 
 ## Status bar hidden (measured 2026-12-24)
 
 With `.statusBarHidden()` the time and Wi-Fi go away in every posture. Safe areas then: inner screen level 951 x 635 with no column at all; cover screen still keeps the column of 84 (the camera is there); inner screen upright still keeps 82 at the top. The Mac screen view hides the status bar and puts its buttons at the bottom of the column.
+
+## Zoom of the picture (2026-12-24)
+
+Where the picture is apart from the trackpad (upright postures), `ScreenView` is a scroll view: pinch zooms to 5 times, one finger moves a zoomed picture, a double tap zooms 2.5 times to the place of the tap and back. A new size (fold, turn) starts without zoom. The zoom is on the phone only. Checked in the simulator: double tap zooms and the picture stays sharp. Not built: zoom where the picture is the trackpad (turned postures); a two-finger double tap there is the smart zoom of the Mac.

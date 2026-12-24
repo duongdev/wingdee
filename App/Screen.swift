@@ -10,6 +10,7 @@ final class ScreenStream: ObservableObject {
     /// The Mac closed the stream: another phone took the screen, or remote desktop went off.
     @Published var closed = false
     let layer = AVSampleBufferDisplayLayer()
+    let sound = SoundPlayer()
     private var connection: NWConnection?
     private var reader = VideoFrameReader()
     private var format: CMVideoFormatDescription?
@@ -39,6 +40,7 @@ final class ScreenStream: ObservableObject {
 
     func stop() {
         connection?.cancel(); connection = nil
+        sound.stop()
         reader = VideoFrameReader()
         format = nil
         aspect = nil
@@ -53,6 +55,7 @@ final class ScreenStream: ObservableObject {
             if let data {
                 guard let frames = self.reader.push(data) else { self.stop(); return }
                 frames.forEach(self.show)
+                self.reader.sound.forEach(self.sound.play)
             }
             if isComplete || error != nil { self.stop(); self.closed = true } else { self.receive(connection) }
         }

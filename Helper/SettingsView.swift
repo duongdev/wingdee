@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("privacyScreen") private var privacy = true
     @AppStorage("inputLock") private var inputLock = true
     @AppStorage("lockAtEnd") private var lockAtEnd = true
+    @AppStorage("screenSound") private var screenSound = true
     @State private var appleTVs: [String] = []
     @State private var browser: NWBrowser?
 
@@ -50,6 +51,7 @@ struct SettingsView: View {
                 Toggle("Dark displays in a session", isOn: $privacy).disabled(!server.remoteDesktop)
                 Toggle("Block this keyboard and trackpad in a session", isOn: $inputLock).disabled(!server.remoteDesktop)
                 Toggle("Lock the Mac when a session ends", isOn: $lockAtEnd).disabled(!server.remoteDesktop)
+                Toggle("Send the sound of this Mac to the iPhone", isOn: $screenSound).disabled(!server.remoteDesktop)
                 if server.remoteDesktop && inputLock {
                     Text("At the Mac, hold Escape for 2 seconds to end a session and lock the Mac.").font(.caption).foregroundStyle(.secondary)
                 }

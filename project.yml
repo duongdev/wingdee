@@ -86,4 +86,5 @@ targets:
         CFBundleDisplayName: Wingdee Helper
         LSUIElement: true
         NSLocalNetworkUsageDescription: Wingdee Helper lets your paired iPhone control this Mac on this Wi-Fi.
+        NSAudioCaptureUsageDescription: Wingdee Helper sends the sound of this Mac to your iPhone in a Mac screen session.
         NSBonjourServices: [_wingdee._tcp, _airplay._tcp]

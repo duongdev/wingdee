@@ -9,6 +9,7 @@ struct SettingsSheet: View {
     @AppStorage("trackpadSpeed") private var trackpadSpeed = 1.6
     @AppStorage("screen") private var screenOn = false
     @AppStorage("screenScale") private var screenScale = 1.5
+    @AppStorage("screenSound") private var screenSound = true
     @State private var password = ""
     @State private var passwordSaved = MacPassword.saved
     @State private var passwordFailed = false
@@ -42,10 +43,11 @@ struct SettingsSheet: View {
                             Text("More space").tag(2.0)
                             Text("The Mac display as it is").tag(0.0)
                         }
+                        Toggle("Play the Mac sound on this iPhone", isOn: $screenSound)
                     } header: {
                         Text("Mac screen")
                     } footer: {
-                        Text("For the first three, the Mac makes a screen with the shape of this iPhone, so the picture has no bars. Your displays show the same picture for the session. Default is the sharpest.")
+                        Text("For the first three, the Mac makes a screen with the shape of this iPhone, so the picture has no bars. Your displays show the same picture for the session. Default is the sharpest. With the sound on, the Mac speakers are silent in a session.")
                     }
                     Section {
                         if passwordSaved {

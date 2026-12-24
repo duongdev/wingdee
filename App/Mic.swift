@@ -24,11 +24,14 @@ final class Mic {
     private func begin(_ send: @escaping (Data) -> Void) -> Bool {
         guard !running else { return true }
         // Voice processing keeps the near voice and cuts far sound, such as the Mac speakers. If the phone refuses it, record plain.
-        return open(voiceProcessing: true, send) || open(voiceProcessing: false, send)
+        let opened = open(voiceProcessing: true, send) || open(voiceProcessing: false, send)
+        if !opened { SoundPlayer.micBusy = false }
+        return opened
     }
 
     private func open(voiceProcessing: Bool, _ send: @escaping (Data) -> Void) -> Bool {
         let session = AVAudioSession.sharedInstance()
+        SoundPlayer.micBusy = true
         do {
             if voiceProcessing {
                 try session.setCategory(.playAndRecord, mode: .voiceChat)
@@ -80,6 +83,7 @@ final class Mic {
 
     func stop() {
         wanted = false
+        SoundPlayer.micBusy = false
         guard running else { return }
         running = false
         MicLevel.shared.clear()

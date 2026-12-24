@@ -53,6 +53,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     // No lock call on this macOS: no session, because it would end with the Mac open.
                     if UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true, !MacLock.canLock { Log.add("no lock call on this macOS: session refused"); connection.cancel(); return }
                     self.viewer?.cancel()
+                    self.setSound(false)
                     self.viewer = connection
                     self.sessionBegan()
                     self.waiting = 0
@@ -104,6 +105,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// For any reason: End on the phone, a drop, Escape at the Mac, remote desktop off.
     private func sessionEnded() {
+        setSound(false)
         if awake != 0 { IOPMAssertionRelease(awake); awake = 0 }
         guard UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true else { InputLock.shared.stop(); endCapture(); onChange?(); return }
         // Lock first. The cover, the dark displays and the input lock stay until the lock screen is up.
@@ -264,6 +266,25 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
             guard status == noErr, let encoded, let frame = Self.frame(from: encoded, capturedAt: capturedAt) else { return }
             DispatchQueue.main.async { self?.send(frame) }
         }
+    }
+
+    // MARK: Sound
+
+    private let sound = SoundTap()
+    private var soundWanted = false
+
+    func askForSound() { sound.ask() }
+
+    func setSound(_ on: Bool) {
+        soundWanted = on
+        guard on, viewer != nil, UserDefaults.standard.object(forKey: "screenSound") as? Bool ?? true else { sound.stop(); return }
+        sound.start { [weak self] packet in DispatchQueue.main.async { self?.send(sound: packet) } }
+    }
+
+    private func send(sound packet: Data) {
+        // Late sound is worse than no sound: none goes out while the phone is behind.
+        guard let viewer, soundWanted, waiting <= 2, !dropping else { return }
+        viewer.send(content: packet, completion: .idempotent)
     }
 
     private func send(_ frame: VideoFrame) {

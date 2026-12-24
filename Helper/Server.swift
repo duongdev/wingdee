@@ -204,6 +204,11 @@ final class Server: ObservableObject {
         if remoteDesktop {
             // Shows the system prompt one time. After that the user must allow it in System Settings.
             if !ScreenServer.allowed { CGRequestScreenCaptureAccess() }
+            // The prompt for audio capture must not come in a session, where the cover hides it.
+            if !UserDefaults.standard.bool(forKey: "soundAsked"), UserDefaults.standard.object(forKey: "screenSound") as? Bool ?? true {
+                UserDefaults.standard.set(true, forKey: "soundAsked")
+                screen.askForSound()
+            }
             screen.start(key: key) { [weak self] in self?.sendHello() }
         } else {
             screen.stop()
@@ -319,6 +324,7 @@ final class Server: ObservableObject {
         case .smartZoom: Input.gesture(22)
         case let .screenSize(width, height): screen.resize(CGSize(width: width, height: height))
         case let .unlock(password): unlock(password)
+        case let .screenSound(on): screen.setSound(on)
         case .hello, .busy: break
         }
     }

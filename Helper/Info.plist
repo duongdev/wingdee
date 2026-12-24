@@ -22,6 +22,8 @@
 	<string>1</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Wingdee Helper sends the sound of this Mac to your iPhone in a Mac screen session.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_wingdee._tcp</string>

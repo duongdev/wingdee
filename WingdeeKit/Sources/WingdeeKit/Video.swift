@@ -51,17 +51,23 @@ public struct VideoFrame: Equatable {
 /// Cuts a byte stream into the frames that each follow a 4-byte length.
 public struct VideoFrameReader {
     private var buffer = Data()
+    /// The sound packets that came with the last push, in order.
+    public private(set) var sound: [SoundPacket] = []
     public init() {}
 
     /// Nil when a length is over the limit: the stream is not usable any more.
     public mutating func push(_ data: Data) -> [VideoFrame]? {
         buffer.append(data)
+        sound = []
         var frames: [VideoFrame] = []
         while buffer.count >= 4 {
             let length = buffer.prefix(4).reduce(0) { $0 << 8 | Int($1) }
             guard length <= VideoFrame.maxLength else { return nil }
             guard buffer.count >= 4 + length else { break }
-            if let frame = VideoFrame(buffer.subdata(in: buffer.startIndex + 4..<buffer.startIndex + 4 + length)) { frames.append(frame) }
+            let body = buffer.subdata(in: buffer.startIndex + 4..<buffer.startIndex + 4 + length)
+            if body.first == SoundPacket.mark {
+                if let packet = SoundPacket(body) { sound.append(packet) }
+            } else if let frame = VideoFrame(body) { frames.append(frame) }
             buffer = Data(buffer.dropFirst(4 + length))
         }
         return frames
@@ -72,6 +78,34 @@ public struct VideoFrameReader {
         var out = Data()
         withUnsafeBytes(of: UInt32(body.count).bigEndian) { out.append(contentsOf: $0) }
         out.append(body)
+        return out
+    }
+}
+
+/// A piece of the sound of the Mac, on the same stream as the pictures. The Mac sends it only to a phone that asked with `screenSound`.
+public struct SoundPacket: Equatable {
+    /// The first byte of the body. A picture has 0 or 1 there.
+    public static let mark: UInt8 = 2
+    public var rate: UInt32
+    /// Stereo Int16 in the byte order of the Mac and the iPhone (little-endian), left then right.
+    // shortcut: not compressed, 1.5 Mbit/s at 48 kHz; use AAC or Opus when a slow link needs it.
+    public var samples: Data
+
+    public init?(_ body: Data) {
+        let body = Data(body)
+        guard body.count >= 5, body[0] == Self.mark else { return nil }
+        rate = body[1..<5].reduce(0) { $0 << 8 | UInt32($1) }
+        samples = Data(body[5...])
+        guard rate >= 8000, rate <= 192_000, samples.count % 4 == 0 else { return nil }
+    }
+
+    /// With the 4-byte length in front, ready to send.
+    public static func packet(rate: UInt32, samples: Data) -> Data {
+        var out = Data()
+        withUnsafeBytes(of: UInt32(samples.count + 5).bigEndian) { out.append(contentsOf: $0) }
+        out.append(mark)
+        withUnsafeBytes(of: rate.bigEndian) { out.append(contentsOf: $0) }
+        out.append(samples)
         return out
     }
 }

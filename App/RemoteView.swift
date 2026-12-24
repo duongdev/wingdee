@@ -59,6 +59,7 @@ struct RemoteView: View {
     @State private var sizeSent = false
     /// One unlock try for each session.
     @State private var unlockTried = false
+    @AppStorage("screenSound") private var screenSound = true
     /// The Duo is half open, like a laptop.
     @State private var halfOpen = false
     /// The reach value when a drag on the resize handle started.
@@ -158,6 +159,11 @@ struct RemoteView: View {
         .animation(.snappy(duration: 0.25), value: status)
         .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }
         .onChange(of: editing) { if !editing { editScreen = false } }
+        // The Mac sends its sound only to a phone that asks, after the picture came.
+        .task(id: "\(screenSession) \(screen.aspect != nil) \(screenSound)") {
+            screen.sound.muted = !screenSound
+            if screenSession, screen.aspect != nil { remote.send(.screenSound(screenSound)) }
+        }
         // The Mac is at its lock screen in a session: Face ID, then the Mac types the password. One try.
         .task(id: "\(screenSession) \(remote.hello?.locked == true) \(screen.aspect != nil)") {
             guard screenSession else { unlockTried = false; return }

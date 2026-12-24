@@ -36,7 +36,7 @@ import Testing
     let hello = Hello(name: "Mac", udpPort: 5000, modules: [.init(id: "a", name: "Skydive", hold: true, usesMic: true, canCancel: true)], canCast: true, casting: false, inputAllowed: true, micReady: true)
     let cases: [Command] = [
         .hello(hello), .mouse(button: .right, down: true), .text("Đà Nẵng"),
-        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .system(.playPause), .magnify(amount: -0.25, phase: 2), .drag(down: true), .scrollPhase(.glideBegan), .smartZoom, .screenSize(width: 1426, height: 952), .unlock(password: "test"), .busy,
+        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .system(.playPause), .magnify(amount: -0.25, phase: 2), .drag(down: true), .scrollPhase(.glideBegan), .smartZoom, .screenSize(width: 1426, height: 952), .unlock(password: "test"), .screenSound(true), .busy,
     ]
     for command in cases {
         #expect(try JSONDecoder().decode(Command.self, from: JSONEncoder().encode(command)) == command)
@@ -262,4 +262,16 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(reader.push(stream.prefix(7)) == [])
     #expect(reader.push(stream.dropFirst(7)) == [key, delta])
     #expect(reader.push(Data([0xFF, 0xFF, 0xFF, 0xFF])) == nil)
+}
+
+@Test func soundPacketsShareTheStreamWithPictures() {
+    let frame = VideoFrame(key: true, capturedAt: 1, parameterSets: [Data([1]), Data([2]), Data([3])], data: Data([9, 9]))
+    let samples = Data([1, 0, 2, 0, 3, 0, 4, 0])
+    var reader = VideoFrameReader()
+    let frames = reader.push(SoundPacket.packet(rate: 48000, samples: samples) + VideoFrameReader.packet(frame))
+    #expect(frames == [frame])
+    #expect(reader.sound.map(\.rate) == [48000])
+    #expect(reader.sound.first?.samples == samples)
+    // Half a stereo frame is not sound.
+    #expect(SoundPacket(Data([2, 0, 0, 187, 128, 1, 0])) == nil)
 }

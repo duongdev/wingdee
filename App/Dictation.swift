@@ -54,6 +54,7 @@ final class Dictation {
         self.request = request
         do {
             let session = AVAudioSession.sharedInstance()
+            SoundPlayer.micBusy = true
             try session.setCategory(.record, mode: .measurement)
             // A recording session mutes haptics by default; the hold buttons need them.
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
@@ -109,6 +110,7 @@ final class Dictation {
         engine.stop()
         request.endAudio()
         MicLevel.shared.clear()
+        SoundPlayer.micBusy = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
