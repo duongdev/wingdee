@@ -21,12 +21,18 @@ struct RemoteView: View {
     @State private var skipRelease = false
     @AppStorage("reach") private var reach = 0.74
     @AppStorage("voiceModule") private var moduleID = ""
+    @AppStorage("keepAwake") private var keepAwake = true
+    @AppStorage(PadPlace.quick.rawValue) private var quickStored = PadPlace.quick.standard
+    @AppStorage(PadPlace.stripTop.rawValue) private var stripTopStored = PadPlace.stripTop.standard
+    @AppStorage(PadPlace.stripBottom.rawValue) private var stripBottomStored = PadPlace.stripBottom.standard
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
     private var modules: [VoiceModuleInfo] { (remote.hello?.modules ?? []) + [Dictation.module] }
     private var module: VoiceModuleInfo? { modules.first { $0.id == moduleID } ?? modules.first }
     private var talking: Bool { talkingModule != nil }
+    /// The user moved the talk button to another place. Then the bottom row has only the point button.
+    private var talkMoved: Bool { [quickStored, stripTopStored, stripBottomStored].contains { PadButton.list($0).contains { $0.id == PadButton.talk.id } } }
 
     var body: some View {
         GeometryReader { geo in
@@ -65,12 +71,12 @@ struct RemoteView: View {
                             Spacer(minLength: 0)
                             // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
-                            quickKeys
+                            if !PadButton.list(quickStored).isEmpty { quickKeys }
                         }
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
                                 trackpad
-                                if !stripInColumn { ScrollStrip(remote: remote).frame(width: 52) }
+                                if !stripInColumn { stripColumn.frame(width: 52) }
                             }
                             smallRow(keyboardButton: compact)
                             holdRow
@@ -80,7 +86,7 @@ struct RemoteView: View {
                     }
                 }
                 if stripInColumn {
-                    ScrollStrip(remote: remote)
+                    stripColumn
                         .frame(width: side - 14)
                         .padding(.top, max(170 - geo.safeAreaInsets.top, (geo.size.height - 80) * (1 - reach) + 60))
                 }
@@ -104,7 +110,8 @@ struct RemoteView: View {
         .onChange(of: phase) { _, phase in
             if phase != .active { stopPointing(click: false); endTalk(); skipRelease = false }
         }
-        .onDisappear { pointer.stop(); mic.stop(); dictation.stop() }
+        .onChange(of: keepAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
+        .onDisappear { pointer.stop(); mic.stop(); dictation.stop(); UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     // MARK: Parts
@@ -177,26 +184,54 @@ struct RemoteView: View {
         }
     }
 
-    /// Keys for chat and forms, with no keyboard open. In the top area: used less than the trackpad. Return is nearest the thumb.
+    /// The buttons the user selected for above the trackpad. In the top area: used less than the trackpad. The last one is nearest the thumb.
     private var quickKeys: some View {
         HStack(spacing: 8) {
-            quickKey("space", "Space", 49, [])
-            quickKey("⌫", "Delete", 51, [])
-            quickKey("⇧⏎", "Shift Return, new line", 36, .shift)
-            quickKey("⏎", "Return", 36, [])
+            ForEach(PadButton.list(quickStored)) { padButton($0).frame(height: 44) }
         }
         .buttonStyle(.plain)
     }
 
-    private func quickKey(_ cap: String, _ name: String, _ code: UInt16, _ modifiers: Modifiers) -> some View {
-        RepeatButton { _ in remote.send(.key(code: code, modifiers: modifiers)) } label: {
-            Text(cap).font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(Theme.text)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+    /// The scroll strip with the buttons the user put above and below it.
+    private var stripColumn: some View {
+        VStack(spacing: 8) {
+            ForEach(PadButton.list(stripTopStored)) { padButton($0).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
+            ScrollStrip(remote: remote)
+            ForEach(PadButton.list(stripBottomStored)) { padButton($0).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
         }
-        .accessibilityLabel(name)
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func padButton(_ button: PadButton) -> some View {
+        if button.id == PadButton.talk.id {
+            if let module { talkButton(module, icon: talking ? "waveform" : "mic.fill") }
+        } else {
+            RepeatButton { _ in remote.send(.key(code: button.code, modifiers: button.modifiers)) } label: {
+                Text(button.cap).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(Theme.text)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+            }
+            .accessibilityLabel(button.name)
+        }
+    }
+
+    private func talkButton(_ module: VoiceModuleInfo, icon: String? = nil) -> some View {
+        HoldButton(
+            title: module.hold ? "Hold to talk" : "Tap to talk", subtitle: module.hold ? "\(module.name) · tap to lock" : module.name,
+            activeTitle: "Listening", activeSubtitle: talkLocked || !module.hold ? "Tap to stop" : "Release to stop",
+            tint: Theme.talk, onTint: Theme.onTalk, isOn: talking, pressToggles: true, level: MicLevel.shared, icon: icon,
+            press: {
+                // A press while it listens (locked) stops it. The release of that press must do nothing.
+                if talking { endTalk(); skipRelease = true } else { skipRelease = false; beginTalk(module); talkStart = Date() }
+            },
+            release: {
+                if skipRelease { skipRelease = false; return }
+                // A long press is push-to-talk. A quick tap locks it on until the next tap.
+                if module.hold, Date().timeIntervalSince(talkStart) >= 0.3 { endTalk() } else if talking { talkLocked = true; Haptic.tick() }
+            }
+        )
     }
 
     private var statusLine: some View {
@@ -227,23 +262,7 @@ struct RemoteView: View {
     private var holdRow: some View {
         GeometryReader { row in
             HStack(spacing: 8) {
-                if let module {
-                    HoldButton(
-                        title: module.hold ? "Hold to talk" : "Tap to talk", subtitle: module.hold ? "\(module.name) · tap to lock" : module.name,
-                        activeTitle: "Listening", activeSubtitle: talkLocked || !module.hold ? "Tap to stop" : "Release to stop",
-                        tint: Theme.talk, onTint: Theme.onTalk, isOn: talking, pressToggles: true, level: MicLevel.shared,
-                        press: {
-                            // A press while it listens (locked) stops it. The release of that press must do nothing.
-                            if talking { endTalk(); skipRelease = true } else { skipRelease = false; beginTalk(module); talkStart = Date() }
-                        },
-                        release: {
-                            if skipRelease { skipRelease = false; return }
-                            // A long press is push-to-talk. A quick tap locks it on until the next tap.
-                            if module.hold, Date().timeIntervalSince(talkStart) >= 0.3 { endTalk() } else if talking { talkLocked = true; Haptic.tick() }
-                        }
-                    )
-                    .frame(width: (row.size.width - 8) * 0.42)
-                }
+                if let module, !talkMoved { talkButton(module).frame(width: (row.size.width - 8) * 0.42) }
                 HoldButton(
                     title: "Hold to point", subtitle: "Tap to click", activeTitle: "Pointing", activeSubtitle: "Release to stop",
                     tint: Theme.point, onTint: Theme.onPoint, isOn: pointing, pressToggles: false,

@@ -14,6 +14,8 @@ struct HoldButton: View {
     let pressToggles: Bool
     /// Shown in the lower part of the button while it is on: the sound the microphone takes.
     var level: MicLevel?
+    /// A symbol name. Then the button is small and shows only the symbol, for a narrow place.
+    var icon: String?
     let press: () -> Void
     let release: () -> Void
 
@@ -25,20 +27,25 @@ struct HoldButton: View {
     }
 
     var body: some View {
+        let corner: CGFloat = icon == nil ? 24 : 14
         VStack(spacing: 6) {
-            Text(isOn ? activeTitle : title).font(.headline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(isOn ? activeSubtitle : subtitle).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+            if let icon {
+                Image(systemName: icon).font(.title3.weight(.bold))
+            } else {
+                Text(isOn ? activeTitle : title).font(.headline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(isOn ? activeSubtitle : subtitle).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 108)
+        .frame(maxWidth: .infinity, minHeight: icon == nil ? 108 : 44, maxHeight: icon == nil ? nil : .infinity)
         .foregroundStyle(isOn ? onTint : Theme.text)
         .background {
             ZStack {
                 isOn ? tint : Theme.raised
                 if isOn, let level { LevelWave(level: level).accessibilityHidden(true) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
-        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .gesture(DragGesture(minimumDistance: 0).updating($down) { _, down, _ in down = true })
         // One press and one release for each touch, whatever the owner does to isOn in between.
         .onChange(of: down) { _, down in if down { press() } else { release() } }

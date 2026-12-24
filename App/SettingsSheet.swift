@@ -12,6 +12,7 @@ struct SettingsSheet: View {
     @AppStorage("scrollMomentum") private var momentum = true
     @AppStorage("reach") private var reach = 0.74
     @AppStorage("dictationLanguage") private var language = ""
+    @AppStorage("keepAwake") private var keepAwake = true
 
     var body: some View {
         NavigationStack {
@@ -22,6 +23,20 @@ struct SettingsSheet: View {
                     Text("Reach")
                 } footer: {
                     Text("How far up the screen the trackpad and buttons go. Make it lower if your thumb cannot reach the top of the trackpad.")
+                }
+                Section {
+                    ForEach(PadPlace.allCases) { place in
+                        NavigationLink(place.title) { PadPlaceEditor(place: place) }
+                    }
+                } header: {
+                    Text("Buttons")
+                } footer: {
+                    Text("Select the keys for each place and their order. You can also move the talk button to one of these places.")
+                }
+                Section {
+                    Toggle("Keep screen on", isOn: $keepAwake)
+                } footer: {
+                    Text("The iPhone does not lock by itself while Wingdee is open.")
                 }
                 Section("Trackpad and scroll") {
                     LabeledContent("Speed") { Slider(value: $trackpadSpeed, in: 0.5...4) }
