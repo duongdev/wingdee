@@ -184,8 +184,8 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
 
 @Test func pushGestureNeedsAPushAndAStop() {
     /// 100 samples a second: a push along x, a pause, then an acceleration against it.
-    func run(push: Double, brake: Double, pause: Double = 0.1) -> [PushEvent] {
-        var detector = PushDetector(profile: .standard, strictness: 0.65)
+    func run(push: Double, brake: Double, pause: Double = 0.1, profile: PushProfile = .standard) -> [PushEvent] {
+        var detector = PushDetector(profile: profile, strictness: 0.65)
         var events: [PushEvent] = []
         var time = 0.0
         func feed(_ x: Double, for seconds: Double) {
@@ -216,4 +216,12 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(abs((profile?.gap ?? 0) - 0.45) < 0.001)
     #expect(PushProfile(text: profile?.text ?? "") == profile)
     #expect(PushProfile(samples: []) == nil && PushProfile(text: "1,2") == nil)
+
+    // A learned way: the same push the other way is not the gesture.
+    let away = PushProfile(samples: Array(repeating: sharp[0], count: 3))
+    #expect((away?.direction[0] ?? 0) > 0.99)
+    #expect(PushProfile(text: away?.text ?? "") == away)
+    #expect(run(push: 1.5, brake: 2, profile: away ?? .standard).count == 1)
+    #expect(run(push: -1.5, brake: -2, profile: away ?? .standard).isEmpty)
+    #expect(run(push: -1.5, brake: -2).count == 1)
 }

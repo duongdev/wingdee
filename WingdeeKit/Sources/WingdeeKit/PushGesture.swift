@@ -8,11 +8,14 @@ public struct PushEvent: Equatable, Sendable {
     public var brake: Double
     /// Seconds from the push peak to the brake peak.
     public var gap: Double
+    /// Where the push went, seen from the phone: x to its right edge, y to its top edge, z out of the screen. Length 1.
+    public var direction: [Double]
 
-    public init(push: Double, brake: Double, gap: Double) {
+    public init(push: Double, brake: Double, gap: Double, direction: [Double] = [0, 0, 0]) {
         self.push = push
         self.brake = brake
         self.gap = gap
+        self.direction = direction
     }
 }
 
@@ -21,6 +24,8 @@ public struct PushProfile: Equatable, Sendable {
     public var push: Double
     public var brake: Double
     public var gap: Double
+    /// The way the person pushes, seen from the phone. All zero: any way. A push the other way, such as a pull to the body, is not the gesture.
+    public var direction: [Double] = [0, 0, 0]
 
     /// Used before the person taught the gesture: a clear, sharp push.
     public static let standard = PushProfile(push: 1.2, brake: 1.5, gap: 0.5)
@@ -40,15 +45,20 @@ public struct PushProfile: Equatable, Sendable {
         push = middle(samples.map(\.push))
         brake = middle(samples.map(\.brake))
         gap = min(1, max(0.3, (samples.map(\.gap).max() ?? 0.5) * 1.5))
+        let sum = (0..<3).map { axis in samples.reduce(0) { $0 + $1.direction[axis] } / Double(samples.count) }
+        let length = sum.reduce(0) { $0 + $1 * $1 }.squareRoot()
+        // Samples that point all ways give a short average: then no way is learned.
+        if length >= 0.5 { direction = sum.map { $0 / length } }
     }
 
     public init?(text: String) {
         let parts = text.split(separator: ",").compactMap { Double($0) }
-        guard parts.count == 3, parts.allSatisfy({ $0 > 0 }) else { return nil }
+        guard parts.count == 3 || parts.count == 6, parts.prefix(3).allSatisfy({ $0 > 0 }) else { return nil }
         self.init(push: parts[0], brake: parts[1], gap: parts[2])
+        if parts.count == 6 { direction = Array(parts[3...]) }
     }
 
-    public var text: String { "\(push),\(brake),\(gap)" }
+    public var text: String { ([push, brake, gap] + direction).map { "\($0)" }.joined(separator: ",") }
 }
 
 /// Finds the gesture in the acceleration of the phone (gravity removed, in g).
@@ -56,6 +66,7 @@ public struct PushDetector: Sendable {
     private let pushLevel: Double
     private let brakeLevel: Double
     private let maxGap: Double
+    private let wanted: [Double]
     // The push that can still get its brake.
     private var direction: (x: Double, y: Double, z: Double)?
     private var pushPeak = 0.0, pushTime = 0.0
@@ -66,6 +77,7 @@ public struct PushDetector: Sendable {
         pushLevel = profile.push * strictness
         brakeLevel = profile.brake * strictness
         maxGap = profile.gap
+        wanted = profile.direction
     }
 
     /// Give each sensor sample. Returns the gesture at the moment its brake is over.
@@ -95,9 +107,11 @@ public struct PushDetector: Sendable {
         }
         // The brake is past its peak: the gesture is complete.
         guard brakePeak > 0, brake < brakePeak * 0.7 else { return nil }
-        let event = PushEvent(push: pushPeak, brake: brakePeak, gap: brakeTime - pushTime)
+        let event = PushEvent(push: pushPeak, brake: brakePeak, gap: brakeTime - pushTime, direction: [direction.x, direction.y, direction.z])
         self.direction = nil
-        return event
+        // Within 60 degrees of the learned way. A push the other way is some other move.
+        let match = zip(event.direction, wanted).reduce(0) { $0 + $1.0 * $1.1 }
+        return wanted.allSatisfy({ $0 == 0 }) || match >= 0.5 ? event : nil
     }
 
     private mutating func start(_ x: Double, _ y: Double, _ z: Double, _ strength: Double, _ time: Double) {

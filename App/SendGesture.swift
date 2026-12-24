@@ -95,17 +95,17 @@ struct GestureTeachView: View {
     var body: some View {
         List {
             Section {
-                Text("Hold the iPhone as you do when you talk. Push it away from you and stop it suddenly, like a short knock in the air. Do it \(Self.wanted) times, with a pause between.")
+                Text("Hold the iPhone as you do when you talk. Push it away from you and stop it suddenly, like a short knock in the air. Do it \(Self.wanted) times, with a pause between. Hold it the same way each time: the app also learns the direction.")
             }
             Section {
                 LabeledContent(saved ? "Saved" : "Gestures found", value: "\(samples.count) of \(Self.wanted)")
                 ForEach(Array(samples.enumerated()), id: \.offset) { index, sample in
-                    LabeledContent("\(index + 1)", value: String(format: "push %.1f g · stop %.1f g · %.2f s", sample.push, sample.brake, sample.gap))
+                    LabeledContent("\(index + 1)", value: String(format: "push %.1f g · stop %.1f g · %.2f s · %@", sample.push, sample.brake, sample.gap, way(sample.direction)))
                         .font(.footnote).monospacedDigit()
                 }
             } footer: {
                 Text(saved
-                    ? "The app now looks for a move like the middle one of these. If it finds the gesture too often or too seldom, change Sensitivity in Settings."
+                    ? "The app now looks for a move like the middle one of these, in the same direction. A move the other way, such as a pull to your body, does nothing. If it finds the gesture too often or too seldom, change Sensitivity in Settings."
                     : "Each gesture that is found gives a tap in your hand. A soft move is not found: make the stop sharp.")
             }
             if !samples.isEmpty {
@@ -116,6 +116,13 @@ struct GestureTeachView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: listen)
         .onDisappear { gesture.stop() }
+    }
+
+    /// The main axis of a push, in plain words.
+    private func way(_ direction: [Double]) -> String {
+        let axis = direction.indices.max { abs(direction[$0]) < abs(direction[$1]) } ?? 2
+        let names = [["left", "right"], ["down", "up"], ["back", "front"]]
+        return names[axis][direction[axis] > 0 ? 1 : 0]
     }
 
     private func listen() {
