@@ -79,12 +79,15 @@ enum Input {
         }
         guard savedSource != nil else { return }
         // Not after each letter: a phrase or fast typing is one change there and one change back.
-        let work = DispatchWorkItem {
-            if let source = savedSource { TISSelectInputSource(source) }
-            savedSource = nil
-        }
+        let work = DispatchWorkItem { restoreInputMethod() }
         restoreSource = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    /// Also called when the helper quits, so a quit just after typed text does not leave the Mac on the plain layout.
+    static func restoreInputMethod() {
+        if let source = savedSource { TISSelectInputSource(source) }
+        savedSource = nil
     }
 
     static func type(_ text: String) {

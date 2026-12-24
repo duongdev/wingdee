@@ -62,6 +62,7 @@ final class Server: ObservableObject {
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             self?.mic.stop()
+            Input.restoreInputMethod()
         }
     }
 

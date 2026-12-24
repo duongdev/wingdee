@@ -72,7 +72,7 @@ struct RemoteView: View {
                             Spacer(minLength: 0)
                             // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
-                            if editing || !layout[.quick].isEmpty { padRow(.quick, height: 44, keyboard: compact) }
+                            if editing || !shown(.quick, keyboard: compact).isEmpty { padRow(.quick, height: 44, keyboard: compact) }
                         }
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
@@ -80,7 +80,7 @@ struct RemoteView: View {
                                     .overlay(alignment: .top) { if editing { resizeHandle(base: geo.size.height - 80) } }
                                 if !stripInColumn { stripColumn.frame(width: 52) }
                             }
-                            if editing || !layout[.below].isEmpty { padRow(.below, height: 52, keyboard: compact) }
+                            if editing || !shown(.below, keyboard: compact).isEmpty { padRow(.below, height: 52, keyboard: compact) }
                             holdRow.disabled(editing).opacity(editing ? 0.35 : 1)
                         }
                         // Upright and unfolded, the keys take the top, so the controls get less.
@@ -240,7 +240,7 @@ struct RemoteView: View {
     /// A row of the buttons the user selected, above or below the trackpad. The last one is nearest the thumb.
     private func padRow(_ place: PadPlace, height: CGFloat, keyboard: Bool) -> some View {
         let shown = shown(place, keyboard: keyboard)
-        return HStack(spacing: 8) {
+        return HStack(alignment: .top, spacing: 8) {
             WeightedRow(weights: shown.map { $0.wide ? 2 : 1 }) {
                 entries(place, shown) { tile($0, keyboard: keyboard).frame(height: height) }
             }

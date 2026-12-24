@@ -169,6 +169,12 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(buffer.flush() == "It works ")
     #expect(buffer.flush() == "")
 
+    // A correction of the first word is not a new start: the phrase is typed once.
+    var fixed = DictationBuffer()
+    #expect(fixed.hear("I scream for the team", phraseEnd: false) == "")
+    #expect(fixed.hear("Ice cream for the team", phraseEnd: false) == "")
+    #expect(fixed.flush() == "Ice cream for the team ")
+
     // A recognizer that repeats all the text in each result.
     var whole = DictationBuffer()
     #expect(whole.hear("Open the settings", phraseEnd: true) == "Open the settings ")

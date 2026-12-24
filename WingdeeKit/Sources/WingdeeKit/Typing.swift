@@ -47,8 +47,9 @@ public struct DictationBuffer {
     }
 
     /// A revision keeps most of the old text. If less than half stays, this is a new start. 8: a first word or two can change fully.
+    /// A new start is also short. A text of the same length with another first word is a correction: typing the old one too would double it.
     private func startsOver(from old: String, to new: String) -> Bool {
-        guard old.count >= 8 else { return false }
+        guard old.count >= 8, new.count * 2 < old.count else { return false }
         return zip(old, new).prefix { $0 == $1 }.count * 2 < old.count
     }
 }

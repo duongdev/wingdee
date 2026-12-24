@@ -23,10 +23,12 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 - **Trackpad.** Move, tap to click, two-finger tap for right click, press and hold to drag, two-finger scroll.
 - **Air pointer.** Hold a button and turn your wrist to move the cursor, like a presentation remote. A stabilizer removes hand shake.
 - **Scroll strip.** A tall strip for the thumb, with momentum that stops the moment you touch it again.
-- **Keyboard.** Text goes to the Mac as you type, with any iPhone keyboard or language. Arrow, modifier and quick keys repeat while held.
+- **Keyboard.** Text goes to the Mac as you type, with any iPhone keyboard or language. Arrow, modifier and quick keys repeat while held. Text is typed past an input method on the Mac (Vietnamese Telex, Pinyin), so it arrives as you wrote it.
 - **Voice modules.** Hold a button to talk to a voice tool on the Mac. The phone microphone becomes the Mac microphone, so you do not need to be near the Mac. Modules are data, not code: each one is a name plus a URL or key sequence for start, stop and cancel. Skydive and Spokenly are included.
 - **Dictation.** A built-in voice module that needs nothing on the Mac: the iPhone turns your speech into text and types it on the Mac as you talk. The language is a setting in the app. Recognition stays on the iPhone when the language allows it; for other languages iOS sends the audio to Apple.
 - **One-hand layout.** All main controls sit in reach of the right thumb. The layout changes for a folded and an unfolded iPhone Duo.
+- **Your own buttons.** An edit mode on the remote, like the Home Screen: drag buttons between four places (above and below the trackpad, above and below the scroll strip), add or remove keys and shortcuts (copy, paste, undo, zoom in and out, and more), make a button wide, move the talk button, and drag the trackpad edge to change its height. The rows above and below the trackpad go to more lines when the buttons do not fit.
+- **Screen stays on.** The iPhone does not lock by itself while the remote is open. This is a setting.
 - **Cast button (experimental).** Starts or stops screen mirroring to an Apple TV that you select in the helper.
 - **Control Center button.** Opens the remote from Control Center or the Lock Screen.
 - **Low latency.** Pointer and scroll data use encrypted datagrams. The header shows the round-trip time, usually 1 to 5 ms on a good Wi-Fi.
@@ -68,6 +70,8 @@ The helper opens a setup guide at first start. It has five steps, and it updates
 4. **Voice (optional).** Click "Install voice driver". This downloads [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), checks its hash and signature, and installs it with one admin password prompt. No restart is necessary.
 5. **Cast (optional).** Type the exact name of your Apple TV.
 
+If you use a voice tool that has its own microphone setting (Spokenly, for example), set it to the system default input. A tool that is fixed to the MacBook microphone does not hear the phone.
+
 ## How it works
 
 ```
@@ -84,7 +88,8 @@ touches, motion, text, microphone            CGEvent: cursor, clicks, scroll, ke
 
 - The helper advertises itself with Bonjour. The phone connects to it by name, so no IP address is necessary.
 - Commands that must arrive (clicks, keys, text, module start and stop) use the TCP channel. Data that is only useful when fresh (pointer movement, scroll, ping, audio) uses datagrams.
-- Voice: the phone records 16 kHz mono audio and sends it in datagrams. The helper plays it into the BlackHole virtual device and makes that device the Mac's default input only while you talk. Then it puts the old input back.
+- Voice: the phone records 16 kHz mono audio and sends it in datagrams. The helper plays it into the BlackHole virtual device, through an audio queue that is bound to that device so the voice cannot come out of the Mac speakers. It makes BlackHole the Mac's default input only while you talk, then puts the old input back.
+- Dictation does not use that path: the phone recognizes the speech and sends text.
 - Up to four paired devices can be connected at one time.
 
 ### Voice modules
@@ -120,7 +125,7 @@ To report a security problem, use GitHub's private vulnerability reporting on th
 cd WingdeeKit && swift test
 ```
 
-The tests cover the wire format, the pairing link, the typing delta, the pointer filter, and a loopback TLS and DTLS connection. Gestures, haptics and audio have no automated tests. Check them on a real iPhone.
+The tests cover the wire format, the pairing link, the typing delta, the dictation phrase buffer, the pointer filter, and a loopback TLS and DTLS connection. Gestures, haptics and audio have no automated tests. Check them on a real iPhone.
 
 To read the log of both apps on the Mac:
 
@@ -134,6 +139,8 @@ To read the log of both apps on the Mac:
 - The Cast button drives the macOS Screen Mirroring menu through Accessibility. It can break when macOS changes that menu.
 - Key codes use the ANSI (US) layout for shortcuts. Typed text is not affected.
 - When one of several connected phones disconnects, the helper releases held buttons and ends an active talk for all phones.
+- Dictation types a phrase when it is finished (at a pause), not word by word.
+- Voice audio has no jitter buffer. On a weak Wi-Fi, lost or late packets are heard as cuts. The helper log shows the gaps of each talk.
 - English interface only.
 
 ## Contributing

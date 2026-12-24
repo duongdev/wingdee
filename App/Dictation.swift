@@ -50,6 +50,8 @@ final class Dictation {
         request.addsPunctuation = true
         // Keep the audio on the phone when the language allows it. Other languages go to Apple's servers; Settings says so.
         request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        // Set before the microphone starts: if the start fails, stop() must find it and remove the tap.
+        self.request = request
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement)
@@ -57,7 +59,10 @@ final class Dictation {
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
             let input = engine.inputNode
-            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+            let format = input.outputFormat(forBus: 0)
+            // No input route, for example during a phone call. A tap with this format is a crash.
+            guard format.sampleRate > 0 else { stop(); return "The microphone is not available now. Try again." }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 request.append(buffer)
                 let level = buffer.level
                 DispatchQueue.main.async { MicLevel.shared.push(level) }
@@ -65,9 +70,9 @@ final class Dictation {
             try engine.start()
         } catch {
             Log.add("dictation: microphone did not start: \(error.localizedDescription)")
+            stop()
             return "The microphone did not start. Try again."
         }
-        self.request = request
         Log.add("dictation on, \(recognizer.locale.identifier), on device \(recognizer.supportsOnDeviceRecognition)")
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             DispatchQueue.main.async {
@@ -88,7 +93,7 @@ final class Dictation {
                 if self.request === request {
                     Log.add("dictation ended by itself\(error.map { ": \($0.localizedDescription)" } ?? "")")
                     self.stop()
-                    ended(nil)
+                    ended(error == nil ? nil : "Dictation stopped. Try again.")
                 }
             }
         }

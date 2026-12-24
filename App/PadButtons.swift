@@ -34,6 +34,9 @@ struct PadButton: Identifiable {
         PadButton(id: "selectAll", cap: "⌘A", name: "Select all", code: 0, modifiers: .command),
         PadButton(id: "switchApp", cap: "⌘⇥", name: "Next app", code: 48, modifiers: .command),
         PadButton(id: "closeWindow", cap: "⌘W", name: "Close window or tab", code: 13, modifiers: .command),
+        // Command with the "=" key: most apps take it as Command-Plus.
+        PadButton(id: "zoomIn", cap: "⌘+", name: "Zoom in", code: 24, modifiers: .command),
+        PadButton(id: "zoomOut", cap: "⌘−", name: "Zoom out", code: 27, modifiers: .command),
     ]
 }
 
@@ -174,22 +177,50 @@ struct WeightedRow: Layout {
     /// Units for each button, in order. Passed in: a value set on a button does not come through a reorderable list.
     var weights: [CGFloat]
     var spacing: CGFloat = 8
+    /// A unit is not made narrower than a touch target: the buttons that do not fit go to a new line.
+    var minUnit: CGFloat = 44
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height)).height }.max() ?? 0
-        return CGSize(width: proposal.width ?? 0, height: height)
+        let width = proposal.width ?? 0
+        let lines = CGFloat(lines(subviews.count, width: width).count)
+        return CGSize(width: width, height: lines * lineHeight(subviews) + max(0, lines - 1) * spacing)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let units = subviews.indices.map { $0 < weights.count ? weights[$0] : 1 }
-        let total = units.reduce(0, +)
-        guard total > 0 else { return }
-        let unit = (bounds.width - spacing * CGFloat(subviews.count - 1)) / total
-        var x = bounds.minX
-        for (subview, units) in zip(subviews, units) {
-            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: unit * units, height: bounds.height))
-            x += unit * units + spacing
+        let height = lineHeight(subviews)
+        var y = bounds.minY
+        for line in lines(subviews.count, width: bounds.width) {
+            // Each line fills the width.
+            let unit = (bounds.width - spacing * CGFloat(line.count - 1)) / line.map(units).reduce(0, +)
+            var x = bounds.minX
+            for index in line {
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: unit * units(index), height: height))
+                x += unit * units(index) + spacing
+            }
+            y += height + spacing
         }
+    }
+
+    private func units(_ index: Int) -> CGFloat { index < weights.count ? weights[index] : 1 }
+
+    private func lineHeight(_ subviews: Subviews) -> CGFloat {
+        subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+    }
+
+    /// The indexes of the buttons on each line.
+    private func lines(_ count: Int, width: CGFloat) -> [[Int]] {
+        var lines: [[Int]] = [], line: [Int] = [], used: CGFloat = 0
+        for index in 0..<count {
+            let need = units(index) * minUnit + (line.isEmpty ? 0 : spacing)
+            if !line.isEmpty, used + need > width {
+                lines.append(line)
+                line = []
+                used = 0
+            }
+            used += units(index) * minUnit + (line.isEmpty ? 0 : spacing)
+            line.append(index)
+        }
+        return line.isEmpty ? lines : lines + [line]
     }
 }
 
