@@ -126,7 +126,6 @@ struct RemoteView: View {
         .foregroundStyle(Theme.text)
         .background(Theme.ground.ignoresSafeArea())
         // After a cancel the gesture is watched again: the person can still send when ready.
-        .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }
         .overlay {
             if padFull {
                 ZStack {
@@ -135,6 +134,8 @@ struct RemoteView: View {
                 }
             }
         }
+        // Above the full screen trackpad: the countdown must always show.
+        .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }
         .sheet(isPresented: $showSettings) {
             SettingsSheet { endTalk(); stopPointing(click: false); showKeys = false; padFull = false; editing = true }.environmentObject(layout)
         }
@@ -245,7 +246,9 @@ struct RemoteView: View {
                     Haptic.tap()
                 } label: {
                     Image(systemName: padFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).frame(width: 48, height: 48)
+                        .font(.footnote.weight(.bold)).foregroundStyle(Theme.text)
+                        .frame(width: 36, height: 36).background(Theme.raised, in: Circle()).overlay(Circle().stroke(Theme.line))
+                        .frame(width: 52, height: 52).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(padFull ? "Small trackpad" : "Full screen trackpad")

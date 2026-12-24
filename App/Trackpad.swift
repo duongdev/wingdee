@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// One finger moves, tap clicks, two-finger tap is a right click, two fingers scroll, press-and-hold drags.
-/// Optional: a pinch zooms, a double tap with two fingers is smart zoom, and three-finger swipes do what they do on a Mac trackpad.
+/// Optional: a pinch zooms, and three-finger swipes do what they do on a Mac trackpad.
 struct Trackpad: UIViewRepresentable {
     let remote: Remote
     @AppStorage("trackpadSpeed") private var speed = 1.6
@@ -32,21 +32,19 @@ struct Trackpad: UIViewRepresentable {
         scroll.delegate = c
         c.pinchRecognizer = pinch
         c.scrollRecognizer = scroll
-        let smartZoom = UITapGestureRecognizer(target: c, action: #selector(Coordinator.smartZoom))
-        smartZoom.numberOfTouchesRequired = 2
-        smartZoom.numberOfTapsRequired = 2
-        // As on a Mac: the right click waits a moment to see if a second tap follows.
-        rightTap.require(toFail: smartZoom)
-        c.optional = [pinch, smartZoom]
-        for direction: UISwipeGestureRecognizer.Direction in [.up, .down, .left, .right] {
-            let swipe = UISwipeGestureRecognizer(target: c, action: #selector(Coordinator.swipe))
-            swipe.numberOfTouchesRequired = 3
-            swipe.direction = direction
-            c.optional.append(swipe)
-        }
+        c.optional = [pinch]
+        // A pan and not swipe recognizers: a swipe recognizer loses to the move and scroll pans when one finger lands first.
+        let swipe = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.swipe))
+        swipe.minimumNumberOfTouches = 3
+        swipe.maximumNumberOfTouches = 3
+        swipe.delegate = c
+        c.swipeRecognizer = swipe
+        c.optional.append(swipe)
         ([move, scroll, tap, rightTap, drag] + c.optional).forEach(view.addGestureRecognizer)
         return view
     }
+
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) { coordinator.release() }
 
     func updateUIView(_ view: UIView, context: Context) {
         context.coordinator.speed = speed
@@ -80,6 +78,9 @@ struct Trackpad: UIViewRepresentable {
         /// The Mac got the start of a two-finger scroll and waits for its end.
         private var scrollOpen = false
         private var tapDrag = false
+        private var pressDrag = false
+        weak var swipeRecognizer: UIPanGestureRecognizer?
+        private var swiped = false
         private enum TwoFingers { case undecided, scroll, pinch }
         private var twoFingers = TwoFingers.undecided
         /// The distance between the fingers must change by this part before two fingers are a pinch. Set by feel.
@@ -109,14 +110,17 @@ struct Trackpad: UIViewRepresentable {
             }
             let t = pan.translation(in: pan.view)
             pan.setTranslation(.zero, in: pan.view)
+            guard !threeFingers else { return }
             send(t, velocity: pan.velocity(in: pan.view))
         }
 
         func touchLanded() { twoFingers = .undecided }
 
         func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {
+            // Three fingers can start while a move or a scroll runs. Those stop sending while three fingers are down.
+            if first === swipeRecognizer || second === swipeRecognizer { return true }
             // Only this pair: a pinch must not act while one finger moves or drags.
-            (first === pinchRecognizer && second === scrollRecognizer) || (first === scrollRecognizer && second === pinchRecognizer)
+            return (first === pinchRecognizer && second === scrollRecognizer) || (first === scrollRecognizer && second === pinchRecognizer)
         }
 
         @objc func pinch(_ pinch: UIPinchGestureRecognizer) {
@@ -124,9 +128,12 @@ struct Trackpad: UIViewRepresentable {
                 if zooming { zooming = false; remote.send(.magnify(amount: 0, phase: 4)) }
                 return
             }
-            guard pinch.state == .changed else { return }
+            guard pinch.state == .changed, !threeFingers else { return }
             // Fingers far apart: the scroll starts before the distance changed much.
-            if twoFingers == .scroll, scrollTravel < 40, abs(pinch.scale - 1) > 0.2 { twoFingers = .pinch }
+            if twoFingers == .scroll, scrollTravel < 40, abs(pinch.scale - 1) > 0.2 {
+                twoFingers = .pinch
+                if scrollOpen { scrollOpen = false; remote.send(.scrollPhase(.ended)) }
+            }
             guard twoFingers != .scroll else { return }
             if twoFingers == .undecided {
                 guard abs(pinch.scale - 1) > pinchStart else { return }
@@ -144,17 +151,19 @@ struct Trackpad: UIViewRepresentable {
             pinch.scale = 1
         }
 
-        @objc func swipe(_ swipe: UISwipeGestureRecognizer) {
+        @objc func swipe(_ pan: UIPanGestureRecognizer) {
+            if pan.state == .began { swiped = false }
+            let t = pan.translation(in: pan.view)
+            // One action for one swipe, after the fingers moved 40 points.
+            guard pan.state == .changed, !swiped, max(abs(t.x), abs(t.y)) > 40 else { return }
+            swiped = true
             // As on a Mac trackpad: the fingers push the Spaces, so a swipe to the left shows the Space on the right.
-            let code: UInt16 = switch swipe.direction {
-            case .up: 126
-            case .down: 125
-            case .left: 124
-            default: 123
-            }
+            let code: UInt16 = abs(t.y) > abs(t.x) ? (t.y < 0 ? 126 : 125) : (t.x < 0 ? 124 : 123)
             remote.send(.key(code: code, modifiers: .control))
             Haptic.firm()
         }
+
+        private var threeFingers: Bool { swipeRecognizer.map { $0.state == .began || $0.state == .changed } ?? false }
 
         @objc func scroll(_ pan: UIPanGestureRecognizer) {
             if pan.state == .began, twoFingers == .undecided {
@@ -173,7 +182,7 @@ struct Trackpad: UIViewRepresentable {
                 }
                 return
             }
-            guard twoFingers != .pinch else { return }
+            guard twoFingers != .pinch, !threeFingers else { return }
             if !scrollOpen {
                 scrollOpen = true
                 remote.stopGlide()
@@ -190,23 +199,33 @@ struct Trackpad: UIViewRepresentable {
 
         @objc func tap() { remote.stopGlide(); remote.click(.left); lastTap = Date(); Haptic.tap() }
         @objc func rightTap() { remote.click(.right); Haptic.firm() }
-        @objc func smartZoom() { remote.send(.smartZoom); Haptic.tap() }
 
         @objc func drag(_ press: UILongPressGestureRecognizer) {
             let point = press.location(in: press.view)
             switch press.state {
             case .began:
                 last = point
+                pressDrag = true
                 remote.send(.mouse(button: .left, down: true))
                 Haptic.firm()
             case .changed:
                 send(CGPoint(x: point.x - last.x, y: point.y - last.y), velocity: .zero)
                 last = point
             case .ended, .cancelled, .failed:
+                pressDrag = false
                 remote.send(.mouse(button: .left, down: false))
                 Haptic.tap()
             default: break
             }
+        }
+
+        /// The view goes away in a gesture (the full screen button): the Mac must not keep a button or a gesture open.
+        func release() {
+            if pressDrag { remote.send(.mouse(button: .left, down: false)) }
+            if tapDrag { remote.send(.drag(down: false)) }
+            if scrollOpen { remote.send(.scrollPhase(.ended)) }
+            if zooming { remote.send(.magnify(amount: 0, phase: 4)) }
+            (pressDrag, tapDrag, scrollOpen, zooming) = (false, false, false, false)
         }
     }
 }

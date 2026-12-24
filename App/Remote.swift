@@ -78,6 +78,11 @@ final class Remote: ObservableObject {
             guard let self, self.browser === browser, self.commands == nil, let saved = UserDefaults.standard.string(forKey: "awayAddress"),
                   let split = saved.lastIndex(of: ":"), let port = NWEndpoint.Port(String(saved[saved.index(after: split)...])) else { return }
             self.connect(to: .hostPort(host: NWEndpoint.Host(String(saved[..<split])), port: port), key: link.key, away: true)
+            // With Tailscale off the address gives no answer. Stop soon, so the search here can run again.
+            let attempt = self.commands
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                if let self, let attempt, self.commands === attempt, !self.connected { attempt.close() }
+            }
         }
     }
 
