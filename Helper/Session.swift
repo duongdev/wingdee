@@ -40,10 +40,14 @@ final class InputLock {
     var onExit: (() -> Void)?
     var onInput: (() -> Void)?
 
-    var isOn: Bool { tap != nil }
+    /// The real state: the system can turn a tap off, for example when the Accessibility permission goes away.
+    var isOn: Bool { tap.map { CFMachPortIsValid($0) && CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     func start() {
-        guard tap == nil, UserDefaults.standard.object(forKey: "inputLock") as? Bool ?? true else { return }
+        guard UserDefaults.standard.object(forKey: "inputLock") as? Bool ?? true else { return }
+        // A tap that the system turned off is made again.
+        if tap != nil, !isOn { stop() }
+        guard tap == nil else { return }
         var mask: CGEventMask = 0
         let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .rightMouseDragged,
                                     .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel]

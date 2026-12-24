@@ -66,7 +66,13 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     if UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true, !MacLock.canLock { Log.add("no lock call on this macOS: session refused"); connection.cancel(); return }
                     // No input lock (the Accessibility permission went away): no session, because the keyboard of the Mac would work under the cover.
                     self.armInputLock()
-                    if UserDefaults.standard.object(forKey: "inputLock") as? Bool ?? true, !InputLock.shared.isOn { Log.add("no input lock: session refused"); connection.cancel(); return }
+                    if UserDefaults.standard.object(forKey: "inputLock") as? Bool ?? true, !InputLock.shared.isOn {
+                        Log.add("no input lock: session refused")
+                        connection.cancel()
+                        // A session that runs has no lock now, too.
+                        self.viewer?.cancel()
+                        return
+                    }
                     self.viewer?.cancel()
                     self.setSound(false)
                     self.soundWaiting = 0
