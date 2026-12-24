@@ -104,8 +104,6 @@ struct RemoteView: View {
                         // Everything the thumb must reach is in the lower part. The top is only for reading.
                         VStack(spacing: 8) {
                             Spacer(minLength: 0)
-                            // Above the keys, so the keys do not move when a message comes and goes.
-                            if status != nil { statusLine }
                             if editing || !shown(layout[.quick], keyboard: compact).isEmpty { padRow(.quick, height: 44, keyboard: compact) }
                         }
                         VStack(spacing: 12) {
@@ -147,6 +145,11 @@ struct RemoteView: View {
                 }
             }
         }
+        // A toast: a message must not move the controls.
+        .overlay(alignment: .top) {
+            if let status { statusLine.padding(.top, 64).padding(.horizontal, 24).transition(.move(edge: .top).combined(with: .opacity)).id(status).allowsHitTesting(false) }
+        }
+        .animation(.snappy(duration: 0.25), value: status)
         .overlay { if screenSession { sessionView.transition(.opacity) } }
         .onChange(of: "\(screenSession) \(screenOn) \(remote.hello?.screenPort ?? 0) \(remote.connected)", initial: true) { watchScreen() }
         // Above the full screen trackpad: the countdown must always show.
@@ -213,12 +216,13 @@ struct RemoteView: View {
             let keys = KeyboardPanel(remote: remote, layout: layout, editing: false, autofocus: true) { sessionKeys = false }
             let column = VStack(spacing: 8) {
                 sessionButtons(.sessionTop, tall: true)
-                Spacer(minLength: 0)
+                // The free room between the two button places scrolls the Mac, when it is long enough for a thumb.
+                GeometryReader { room in if room.size.height >= 110 { ScrollStrip(remote: remote) } }
                 sessionButtons(.session, tall: true)
                 endButton.frame(height: 52)
             }
             // Clear of the camera: at the top of the column, or at its bottom when the folded phone is turned one way.
-            .padding(.top, inColumn ? 84 : 0).padding(.bottom, inColumn && landscape ? 84 : landscape ? 16 : 0)
+            .padding(.top, inColumn ? 84 : landscape ? 16 : 0).padding(.bottom, inColumn && landscape ? 84 : landscape ? 16 : 0)
             HStack(spacing: 8) {
                 if lead { column.frame(width: geo.safeAreaInsets.leading - 14) }
                 if landscape {
@@ -244,6 +248,8 @@ struct RemoteView: View {
                                 RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.line)
                                 Text("Trackpad").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.8)).accessibilityHidden(true)
                                 Trackpad(remote: remote).accessibilityLabel("Trackpad")
+                                // With the system column, the strip is in the column.
+                                if !inColumn { ScrollStrip(remote: remote).frame(width: 48).padding(8).frame(maxWidth: .infinity, alignment: .trailing) }
                             }
                         }
                         if !inColumn { HStack(spacing: 8) { endButton; sessionButtons(.sessionTop, tall: false); sessionButtons(.session, tall: false) }.frame(height: 52) }
@@ -311,11 +317,12 @@ struct RemoteView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Circle().fill(remote.connected ? Theme.ok : Theme.muted).frame(width: 8, height: 8).accessibilityHidden(true)
+            Group { if remote.connected { Circle().fill(Theme.ok).frame(width: 8, height: 8) } else { ProgressView().controlSize(.mini) } }
+                .frame(width: 12).accessibilityHidden(true)
             // Two lines, so the name keeps its room when the header also has the Cast button.
             VStack(alignment: .leading, spacing: 1) {
                 Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1)
-                if remote.connected { LatencyText(stats: remote.stats, away: remote.away) } else { Text("Searching…").font(.caption).foregroundStyle(Theme.muted) }
+                if remote.connected { LatencyText(stats: remote.stats, away: remote.away) } else { Text(remote.busy ? "Another phone controls this Mac" : "Searching for your Mac…").font(.caption).foregroundStyle(Theme.muted).lineLimit(1) }
             }
             .layoutPriority(-1)
             Spacer(minLength: 8)
@@ -564,7 +571,11 @@ struct RemoteView: View {
             .multilineTextAlignment(.center)
             // A long dictated phrase shows its newest words.
             .lineLimit(2).truncationMode(.head)
-            .frame(minHeight: 28)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+            .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
             .accessibilityAddTraits(.updatesFrequently)
     }
 
@@ -597,7 +608,8 @@ struct RemoteView: View {
 
     /// Only problems and messages. The talk and point buttons show their own state.
     private var status: String? {
-        if !remote.connected { return remote.busy ? "Another phone controls this Mac" : "Searching for your Mac on this Wi-Fi" }
+        // The header shows the state of the connection.
+        if !remote.connected { return nil }
         if remote.hello?.inputAllowed == false { return "On the Mac, allow Accessibility for Wingdee Helper" }
         if screenOn, remote.hello?.screenPort == nil { return "Mac screen: on the Mac, turn on Allow remote desktop in the Wingdee Helper settings" }
         return notice ?? (heard.isEmpty ? nil : heard)
