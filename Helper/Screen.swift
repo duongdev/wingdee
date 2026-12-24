@@ -54,6 +54,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     if UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true, !MacLock.canLock { Log.add("no lock call on this macOS: session refused"); connection.cancel(); return }
                     self.viewer?.cancel()
                     self.setSound(false)
+                    self.soundWaiting = 0
                     self.viewer = connection
                     self.sessionBegan()
                     self.waiting = 0
@@ -272,6 +273,10 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private let sound = SoundTap()
     private var soundWanted = false
+    /// Sound packets given to the connection and not sent yet.
+    private var soundWaiting = 0
+    private var soundChecked = Date.distantPast
+    private var soundAllowed = false
 
     func askForSound() { sound.ask() }
 
@@ -283,8 +288,17 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func send(sound packet: Data) {
         // Late sound is worse than no sound: none goes out while the phone is behind.
-        guard let viewer, soundWanted, waiting <= 2, !dropping else { return }
-        viewer.send(content: packet, completion: .idempotent)
+        guard let viewer, soundWanted, waiting <= 2, !dropping, soundWaiting < 8 else { return }
+        // The lock state costs a call to the system, so it is read once a second. A locked Mac gives no sound, and the setting counts at once.
+        if Date().timeIntervalSince(soundChecked) > 1 {
+            soundChecked = Date()
+            soundAllowed = !MacLock.locked && UserDefaults.standard.object(forKey: "screenSound") as? Bool ?? true
+        }
+        guard soundAllowed else { return }
+        soundWaiting += 1
+        viewer.send(content: packet, completion: .contentProcessed { [weak self, weak viewer] _ in
+            if let self, self.viewer === viewer { self.soundWaiting -= 1 }
+        })
     }
 
     private func send(_ frame: VideoFrame) {
