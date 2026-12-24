@@ -22,10 +22,8 @@ struct RemoteView: View {
     @AppStorage("reach") private var reach = 0.74
     @AppStorage("voiceModule") private var moduleID = ""
     @AppStorage("keepAwake") private var keepAwake = true
-    @AppStorage(PadPlace.quick.rawValue) private var quickStored = PadPlace.quick.standard
-    @AppStorage(PadPlace.below.rawValue) private var belowStored = PadPlace.below.standard
-    @AppStorage(PadPlace.stripTop.rawValue) private var stripTopStored = PadPlace.stripTop.standard
-    @AppStorage(PadPlace.stripBottom.rawValue) private var stripBottomStored = PadPlace.stripBottom.standard
+    @StateObject private var layout = PadLayout()
+    @State private var editing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
@@ -33,7 +31,7 @@ struct RemoteView: View {
     private var module: VoiceModuleInfo? { modules.first { $0.id == moduleID } ?? modules.first }
     private var talking: Bool { talkingModule != nil }
     /// The user moved the talk button to another place. Then the bottom row has only the point button.
-    private var talkMoved: Bool { [quickStored, belowStored, stripTopStored, stripBottomStored].contains { PadButton.list($0).contains { $0.id == PadButton.talk.id } } }
+    private var talkMoved: Bool { layout.contains(PadButton.talk.id) }
 
     var body: some View {
         GeometryReader { geo in
@@ -50,8 +48,8 @@ struct RemoteView: View {
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
                 VStack(spacing: 12) {
-                    header
-                    if showKeys && compact {
+                    if editing { editBar } else { header }
+                    if showKeys && compact && !editing {
                         // The talk button is hidden here. A locked microphone must stay visible and stoppable.
                         if talking {
                             HStack {
@@ -72,15 +70,15 @@ struct RemoteView: View {
                             Spacer(minLength: 0)
                             // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
-                            if !PadButton.list(quickStored).isEmpty { padRow(quickStored, height: 44, keyboard: compact) }
+                            if editing || !layout[.quick].isEmpty { padRow(.quick, height: 44, keyboard: compact) }
                         }
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
-                                trackpad
+                                trackpad.disabled(editing).opacity(editing ? 0.35 : 1)
                                 if !stripInColumn { stripColumn.frame(width: 52) }
                             }
-                            if !PadButton.list(belowStored).isEmpty { padRow(belowStored, height: 52, keyboard: compact) }
-                            holdRow
+                            if editing || !layout[.below].isEmpty { padRow(.below, height: 52, keyboard: compact) }
+                            holdRow.disabled(editing).opacity(editing ? 0.35 : 1)
                         }
                         // Upright and unfolded, the keys take the top, so the controls get less.
                         .frame(height: max(300, (geo.size.height - 80) * reach * (!compact && !wide ? 0.72 : 1)))
@@ -92,6 +90,8 @@ struct RemoteView: View {
                         .padding(.top, max(170 - geo.safeAreaInsets.top, (geo.size.height - 80) * (1 - reach) + 60))
                 }
             }
+            // Before the safe area change: after it, the strip column got no touches in edit mode.
+            .modifier(PadReorder(editing: editing, layout: layout))
             .padding(.leading, 16).padding(.trailing, stripInColumn ? 8 : 16).padding(.bottom, 12).padding(.top, 8)
             .ignoresSafeArea(.container, edges: stripInColumn ? .trailing : [])
         }
@@ -99,7 +99,9 @@ struct RemoteView: View {
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(Theme.text)
         .background(Theme.ground.ignoresSafeArea())
-        .sheet(isPresented: $showSettings) { SettingsSheet() }
+        .sheet(isPresented: $showSettings) {
+            SettingsSheet { endTalk(); stopPointing(click: false); showKeys = false; editing = true }.environmentObject(layout)
+        }
         .onChange(of: remote.connected) { _, connected in
             if connected { Haptic.success() } else { Haptic.warning(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop(); dictation.stop() }
         }
@@ -120,9 +122,12 @@ struct RemoteView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Circle().fill(remote.connected ? Theme.ok : Theme.muted).frame(width: 8, height: 8).accessibilityHidden(true)
-            // The name gives way first. The latency and the buttons keep their size, so nothing jumps when a number changes.
-            Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(-1)
-            if remote.connected { LatencyText(stats: remote.stats) } else { Text("Searching…").font(.footnote).foregroundStyle(Theme.muted) }
+            // Two lines, so the name keeps its room when the header also has the Cast button.
+            VStack(alignment: .leading, spacing: 1) {
+                Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1)
+                if remote.connected { LatencyText(stats: remote.stats) } else { Text("Searching…").font(.caption).foregroundStyle(Theme.muted) }
+            }
+            .layoutPriority(-1)
             Spacer(minLength: 8)
             // Changed seldom, so it is at the top and not in the thumb area.
             if let module, modules.count > 1 {
@@ -141,12 +146,12 @@ struct RemoteView: View {
             if remote.hello?.canCast == true {
                 let on = remote.hello?.casting == true
                 Button { remote.send(.cast(on: !on)); Haptic.firm() } label: {
-                    Label(on ? "Casting" : "Cast", systemImage: "airplayvideo").font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).frame(height: 44)
+                    Image(systemName: "airplayvideo").frame(width: 44, height: 44)
                         .foregroundStyle(on ? Theme.ground : Theme.text)
-                        .background(on ? Theme.text : Theme.surface, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.line))
+                        .background(on ? Theme.text : Theme.surface, in: Circle())
+                        .overlay(Circle().stroke(Theme.line))
                 }
+                .accessibilityLabel(on ? "Stop casting" : "Cast to Apple TV")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             Button { showSettings = true } label: {
@@ -185,10 +190,30 @@ struct RemoteView: View {
         }
     }
 
+    /// Shown in place of the header in edit mode.
+    private var editBar: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Edit buttons").font(.subheadline.weight(.semibold))
+                Text("Hold and drag to move. Tap for wide.").font(.caption).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 8)
+            Button { editing = false; Haptic.success() } label: {
+                Text("Done").font(.subheadline.weight(.bold)).padding(.horizontal, 18).frame(height: 44)
+                    .foregroundStyle(Theme.ground).background(Theme.text, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     /// A row of the buttons the user selected, above or below the trackpad. The last one is nearest the thumb.
-    private func padRow(_ stored: String, height: CGFloat, keyboard: Bool) -> some View {
-        HStack(spacing: 8) {
-            ForEach(PadButton.list(stored)) { padButton($0, keyboard: keyboard).frame(height: height) }
+    private func padRow(_ place: PadPlace, height: CGFloat, keyboard: Bool) -> some View {
+        let shown = shown(place, keyboard: keyboard)
+        return HStack(spacing: 8) {
+            WeightedRow(weights: shown.map { $0.wide ? 2 : 1 }) {
+                entries(place, shown) { tile($0, keyboard: keyboard).frame(height: height) }
+            }
+            if editing { addMenu(place).frame(width: 44, height: height) }
         }
         .buttonStyle(.plain)
     }
@@ -196,11 +221,85 @@ struct RemoteView: View {
     /// The scroll strip with the buttons the user put above and below it.
     private var stripColumn: some View {
         VStack(spacing: 8) {
-            ForEach(PadButton.list(stripTopStored)) { padButton($0, keyboard: !showKeys).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
-            ScrollStrip(remote: remote)
-            ForEach(PadButton.list(stripBottomStored)) { padButton($0, keyboard: !showKeys).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
+            if editing { addMenu(.stripTop).frame(height: 36) }
+            stripStack(.stripTop)
+            ScrollStrip(remote: remote).disabled(editing).opacity(editing ? 0.35 : 1)
+            stripStack(.stripBottom)
+            if editing { addMenu(.stripBottom).frame(height: 36) }
         }
         .buttonStyle(.plain)
+    }
+
+    /// Its own stack: buttons that can be dragged must be the only content of their container.
+    @ViewBuilder private func stripStack(_ place: PadPlace) -> some View {
+        let shown = shown(place, keyboard: !showKeys)
+        if !shown.isEmpty {
+            VStack(spacing: 8) {
+                entries(place, shown) { entry in
+                    tile(entry, keyboard: true).frame(height: (entry.id == PadButton.talk.id ? 84 : 48) * (entry.wide ? 1.6 : 1))
+                }
+            }
+        }
+    }
+
+    /// The buttons of a place that have something to show now. Edit mode shows all of them.
+    private func shown(_ place: PadPlace, keyboard: Bool) -> [PadEntry] {
+        layout[place].filter { entry in
+            if editing { return true }
+            switch entry.id {
+            case PadButton.talk.id: return module != nil
+            case PadButton.stopVoice.id: return module?.canCancel == true
+            // Not shown where the keys are on screen already.
+            case PadButton.keyboard.id: return keyboard
+            default: return true
+            }
+        }
+    }
+
+    /// They can be dragged only in edit mode.
+    @ViewBuilder private func entries(_ place: PadPlace, _ shown: [PadEntry], @ViewBuilder content: @escaping (PadEntry) -> some View) -> some View {
+        if editing {
+            ForEach(shown) { content($0) }.reorderable(collectionID: place)
+        } else {
+            ForEach(shown) { content($0) }
+        }
+    }
+
+    @ViewBuilder private func tile(_ entry: PadEntry, keyboard: Bool) -> some View {
+        if editing {
+            // Not the real button: a tap here changes the size, and it must not press a key on the Mac.
+            Group {
+                if entry.id == PadButton.talk.id { padLabel("Talk") } else { padLabel(entry.button.cap) }
+            }
+            .overlay(alignment: .topLeading) {
+                Button { layout.remove(entry.id); Haptic.tick() } label: {
+                    Image(systemName: "minus.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .red)
+                        .frame(width: 32, height: 32)
+                }
+                .offset(x: -9, y: -9)
+                .accessibilityLabel("Remove \(entry.button.name)")
+            }
+            .onTapGesture { layout.toggleWide(entry.id); Haptic.tick() }
+            .modifier(Wiggle(on: !reduceMotion))
+            .accessibilityLabel(entry.button.name)
+            .accessibilityHint("Tap to make it \(entry.wide ? "normal" : "wide")")
+        } else {
+            padButton(entry.button, keyboard: keyboard)
+        }
+    }
+
+    private func addMenu(_ place: PadPlace) -> some View {
+        Menu {
+            ForEach(layout.unused(in: place)) { button in
+                Button("\(button.cap)  \(button.name)") { layout.move([button.id], to: place); Haptic.tick() }
+            }
+        } label: {
+            Image(systemName: "plus").font(.subheadline.weight(.bold))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .foregroundStyle(Theme.ok)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.ok, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
+        }
+        .accessibilityLabel("Add a button, \(place.title)")
     }
 
     /// `keyboard` is false where the keys are on screen already: then the Keyboard button is not shown.
@@ -341,12 +440,24 @@ struct RemoteView: View {
     }
 }
 
+/// The small rocking of home screen icons in edit mode.
+private struct Wiggle: ViewModifier {
+    let on: Bool
+    @State private var tilted = false
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(on ? (tilted ? 1.2 : -1.2) : 0))
+            .animation(on ? .easeInOut(duration: 0.14).repeatForever(autoreverses: true) : nil, value: tilted)
+            .onAppear { tilted = true }
+    }
+}
+
 private struct LatencyText: View {
     @ObservedObject var stats: LinkStats
 
     var body: some View {
-        Text(stats.latencyMs.map { "\($0) ms" } ?? "").font(.footnote).foregroundStyle(Theme.muted).monospacedDigit()
-            .lineLimit(1).frame(width: 52, alignment: .leading)
+        Text(stats.latencyMs.map { "\($0) ms" } ?? " ").font(.caption).foregroundStyle(Theme.muted).monospacedDigit().lineLimit(1)
     }
 }
 

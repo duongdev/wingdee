@@ -3,6 +3,8 @@ import WingdeeKit
 
 struct SettingsSheet: View {
     @EnvironmentObject var remote: Remote
+    /// Closes Settings and starts edit mode on the remote.
+    var editButtons: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @AppStorage("trackpadSpeed") private var trackpadSpeed = 1.6
     @AppStorage("pointerSpeed") private var pointerSpeed = 2000.0
@@ -25,13 +27,14 @@ struct SettingsSheet: View {
                     Text("How far up the screen the trackpad and buttons go. Make it lower if your thumb cannot reach the top of the trackpad.")
                 }
                 Section {
+                    Button("Edit buttons on the remote") { dismiss(); editButtons() }
                     ForEach(PadPlace.allCases) { place in
                         NavigationLink(place.title) { PadPlaceEditor(place: place) }
                     }
                 } header: {
                     Text("Buttons")
                 } footer: {
-                    Text("Select the keys for each place and their order. You can also move the talk button to one of these places.")
+                    Text("On the remote, drag the buttons to move them. Or use these lists. You can also move the talk button to one of these places.")
                 }
                 Section {
                     Toggle("Keep screen on", isOn: $keepAwake)

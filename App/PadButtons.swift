@@ -35,14 +35,67 @@ struct PadButton: Identifiable {
         PadButton(id: "switchApp", cap: "⌘⇥", name: "Next app", code: 48, modifiers: .command),
         PadButton(id: "closeWindow", cap: "⌘W", name: "Close window or tab", code: 13, modifiers: .command),
     ]
+}
 
-    static func list(_ stored: String) -> [PadButton] {
-        stored.split(separator: ",").compactMap { id in all.first { $0.id == id } }
+/// A button in a place. Wide: two units in a row, taller next to the scroll strip.
+struct PadEntry: Identifiable {
+    let button: PadButton
+    var wide = false
+    var id: String { button.id }
+}
+
+/// Which buttons are in which place. One button is in one place at most, so a drag knows what it moves.
+final class PadLayout: ObservableObject {
+    @Published private var places: [PadPlace: [PadEntry]] = [:]
+
+    init() {
+        var seen = Set<String>()
+        for place in PadPlace.allCases {
+            let stored = UserDefaults.standard.string(forKey: place.rawValue) ?? place.standard
+            // "space+" is the wide form of "space".
+            places[place] = stored.split(separator: ",").compactMap { part in
+                let id = part.hasSuffix("+") ? String(part.dropLast()) : String(part)
+                guard let button = PadButton.all.first(where: { $0.id == id }), seen.insert(id).inserted else { return nil }
+                return PadEntry(button: button, wide: part.hasSuffix("+"))
+            }
+        }
+    }
+
+    subscript(place: PadPlace) -> [PadEntry] { places[place] ?? [] }
+    func contains(_ id: String) -> Bool { places.values.contains { $0.contains { $0.id == id } } }
+    func unused(in place: PadPlace) -> [PadButton] { PadButton.all.filter { button in !self[place].contains { $0.id == button.id } } }
+
+    /// Puts the buttons in `place`, before the button `before` or at the end. They leave the place they were in.
+    func move(_ ids: [String], to place: PadPlace, before: String? = nil) {
+        // A drop on itself changes nothing.
+        guard before.map({ !ids.contains($0) }) ?? true else { return }
+        let all = places.values.flatMap { $0 }
+        let moved = ids.compactMap { id in all.first { $0.id == id } ?? PadButton.all.first { $0.id == id }.map { PadEntry(button: $0) } }
+        for key in PadPlace.allCases { places[key]?.removeAll { ids.contains($0.id) } }
+        let index = before.flatMap { id in places[place]?.firstIndex { $0.id == id } } ?? places[place]?.count ?? 0
+        places[place, default: []].insert(contentsOf: moved, at: index)
+        save()
+    }
+
+    func move(in place: PadPlace, from: IndexSet, to: Int) { places[place]?.move(fromOffsets: from, toOffset: to); save() }
+    func remove(_ id: String) { for key in PadPlace.allCases { places[key]?.removeAll { $0.id == id } }; save() }
+
+    func toggleWide(_ id: String) {
+        for key in PadPlace.allCases {
+            if let index = places[key]?.firstIndex(where: { $0.id == id }) { places[key]?[index].wide.toggle() }
+        }
+        save()
+    }
+
+    private func save() {
+        for place in PadPlace.allCases {
+            UserDefaults.standard.set(self[place].map { $0.id + ($0.wide ? "+" : "") }.joined(separator: ","), forKey: place.rawValue)
+        }
     }
 }
 
 /// The three places. The keys are the names in UserDefaults.
-enum PadPlace: String, CaseIterable, Identifiable {
+enum PadPlace: String, CaseIterable, Identifiable, Hashable {
     case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom"
 
     var id: String { rawValue }
@@ -63,39 +116,42 @@ enum PadPlace: String, CaseIterable, Identifiable {
     }
 }
 
-/// Settings page for one place: reorder, remove, add.
+/// Settings page for one place: reorder, remove, add. The same as edit mode on the remote, as lists.
 struct PadPlaceEditor: View {
     let place: PadPlace
-    @AppStorage private var stored: String
-
-    init(place: PadPlace) {
-        self.place = place
-        _stored = AppStorage(wrappedValue: place.standard, place.rawValue)
-    }
-
-    private var ids: [String] { PadButton.list(stored).map(\.id) }
-    private func save(_ ids: [String]) { stored = ids.joined(separator: ",") }
+    @EnvironmentObject var layout: PadLayout
 
     var body: some View {
         List {
             Section {
-                ForEach(PadButton.list(stored)) { row($0) }
-                    .onMove { from, to in var next = ids; next.move(fromOffsets: from, toOffset: to); save(next) }
-                    .onDelete { at in var next = ids; next.remove(atOffsets: at); save(next) }
-                if ids.isEmpty { Text("No buttons here").foregroundStyle(.secondary) }
+                ForEach(layout[place]) { entry in
+                    HStack {
+                        row(entry.button)
+                        Spacer()
+                        Toggle("Wide", isOn: Binding(get: { entry.wide }, set: { _ in layout.toggleWide(entry.id) })).labelsHidden()
+                            .accessibilityLabel("\(entry.button.name), wide")
+                    }
+                }
+                .onMove { from, to in layout.move(in: place, from: from, to: to) }
+                .onDelete { at in at.map { layout[place][$0].id }.forEach(layout.remove) }
+                if layout[place].isEmpty { Text("No buttons here").foregroundStyle(.secondary) }
             } header: {
                 Text("Shown, in this order")
             } footer: {
-                Text(place == .quick || place == .below ? "From left to right. The last one is nearest the right thumb. Four or five fit well on a folded phone." : "From top to bottom. Each button makes the scroll strip shorter.")
+                Text("The switch makes a button wide. " + (place == .quick || place == .below ? "From left to right. The last one is nearest the right thumb." : "From top to bottom. Each button makes the scroll strip shorter."))
             }
-            Section("Add") {
-                ForEach(PadButton.all.filter { !ids.contains($0.id) }) { button in
-                    Button { save(ids + [button.id]) } label: {
+            Section {
+                ForEach(layout.unused(in: place)) { button in
+                    Button { layout.move([button.id], to: place) } label: {
                         HStack { row(button); Spacer(); Image(systemName: "plus.circle.fill").foregroundStyle(.green) }
                     }
                     .foregroundStyle(.primary)
                     .accessibilityLabel("Add \(button.name)")
                 }
+            } header: {
+                Text("Add")
+            } footer: {
+                Text("A button is in one place only. If you add one that is in another place, it moves here.")
             }
         }
         .environment(\.editMode, .constant(.active))
@@ -109,6 +165,48 @@ struct PadPlaceEditor: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityHidden(true)
             Text(button.name)
+        }
+    }
+}
+
+/// A row that gives each button its share of the width: one unit, or two for a wide button.
+struct WeightedRow: Layout {
+    /// Units for each button, in order. Passed in: a value set on a button does not come through a reorderable list.
+    var weights: [CGFloat]
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height)).height }.max() ?? 0
+        return CGSize(width: proposal.width ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let units = subviews.indices.map { $0 < weights.count ? weights[$0] : 1 }
+        let total = units.reduce(0, +)
+        guard total > 0 else { return }
+        let unit = (bounds.width - spacing * CGFloat(subviews.count - 1)) / total
+        var x = bounds.minX
+        for (subview, units) in zip(subviews, units) {
+            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: unit * units, height: bounds.height))
+            x += unit * units + spacing
+        }
+    }
+}
+
+/// Drag to reorder is on only in edit mode. In normal use a long press on a key must repeat the key, not lift it.
+struct PadReorder: ViewModifier {
+    let editing: Bool
+    let layout: PadLayout
+
+    func body(content: Content) -> some View {
+        if editing {
+            content.reorderContainer(for: PadEntry.self, in: PadPlace.self) { difference in
+                var before: String?
+                if case .before(let id) = difference.destination.position { before = id }
+                layout.move(difference.sources, to: difference.destination.collectionID, before: before)
+            }
+        } else {
+            content
         }
     }
 }
