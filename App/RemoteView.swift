@@ -183,7 +183,7 @@ struct RemoteView: View {
     }
 
     private var status: String {
-        if !remote.connected { return "Searching for your Mac on this Wi-Fi" }
+        if !remote.connected { return remote.busy ? "Another phone controls this Mac" : "Searching for your Mac on this Wi-Fi" }
         if remote.hello?.inputAllowed == false { return "On the Mac, allow Accessibility for Wingdee Helper" }
         if let notice { return notice }
         if let talkingModule { return "\(talkingModule.name) hears your phone" }
@@ -227,7 +227,7 @@ struct RemoteView: View {
     private func beginTalk(_ module: VoiceModuleInfo) {
         guard !talking, remote.connected else { return }
         if module.usesMic, remote.hello?.micReady == false {
-            show("BlackHole is not loaded on the Mac. Restart the Mac.")
+            show("The voice driver is not ready. Open the setup guide on the Mac.")
             return
         }
         talkingModule = module

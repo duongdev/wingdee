@@ -8,6 +8,8 @@ final class Remote: ObservableObject {
     @Published var hello: Hello?
     @Published var connected = false
     @Published var latencyMs: Int?
+    /// The Mac refused this phone: another paired phone controls it.
+    @Published var busy = false
 
     private var browser: NWBrowser?
     private var commands: CommandChannel?
@@ -44,7 +46,10 @@ final class Remote: ObservableObject {
         active = true
         guard let link, !connected, browser == nil else { return }
         let browser = NWBrowser(for: .bonjour(type: wingdeeService, domain: nil), using: .tcp)
+        Log.add("search started")
+        browser.stateUpdateHandler = { if case let .failed(error) = $0 { Log.add("search failed: \(error)") } else if case let .waiting(error) = $0 { Log.add("search waiting: \(error)") } }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
+            Log.add("found \(results.count) Mac(s): \(results.map { "\($0.endpoint)" }.joined(separator: ", "))")
             guard let self, self.commands == nil else { return }
             let named = results.first { if case let .service(name, _, _, _) = $0.endpoint { name == link.name } else { false } }
             if let result = named ?? results.first { self.connect(to: result.endpoint, key: link.key) }
@@ -56,6 +61,7 @@ final class Remote: ObservableObject {
     /// Call when the app leaves the screen.
     func suspend() {
         active = false
+        Log.add("app left the screen")
         teardown()
     }
 
@@ -74,17 +80,24 @@ final class Remote: ObservableObject {
 
     private func connect(to endpoint: NWEndpoint, key: Data) {
         browser?.cancel(); browser = nil
+        Log.add("connect to \(endpoint)")
         let channel = CommandChannel(NWConnection(to: endpoint, using: Secure.parameters(key: key, udp: false)))
         channel.onCommand = { [weak self, weak channel] command in
-            guard let self, let channel, case let .hello(hello) = command else { return }
+            guard let self, let channel else { return }
+            if case .busy = command { Log.add("refused: another phone controls the Mac"); self.busy = true; return }
+            guard case let .hello(hello) = command else { return }
+            if !self.connected { Log.add("connected, hello from \(hello.name), udp port \(hello.udpPort)") }
+            self.busy = false
             self.hello = hello
             self.connected = true
             if self.datagrams == nil { self.openDatagrams(for: channel.connection, port: hello.udpPort, key: key) }
         }
         channel.onClose = { [weak self, weak channel] in
             guard let self, self.commands === channel else { return }
+            Log.add("connection closed, retry")
             self.teardown()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self.active { self.resume() } }
+            // A refused phone tries less often.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (self.busy ? 3 : 1)) { if self.active { self.resume() } }
         }
         commands = channel
         channel.start()
@@ -104,7 +117,7 @@ final class Remote: ObservableObject {
         pingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
             // No answer for 4 seconds: the link is dead even if TCP has not noticed. Connect again.
-            if Date().timeIntervalSince(self.lastPong) > 4 { self.commands?.close(); return }
+            if Date().timeIntervalSince(self.lastPong) > 4 { Log.add("no pong for 4 seconds"); self.commands?.close(); return }
             self.nextPing &+= 1
             self.pings = self.pings.filter { Date().timeIntervalSince($0.value) < 5 }
             self.pings[self.nextPing] = Date()

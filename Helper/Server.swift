@@ -51,7 +51,7 @@ final class Server: ObservableObject {
             // The permission has no change notification.
             if AXIsProcessTrusted() != self.accessibility { self.refreshStatus() }
             // The phone pings each second. Silence means Wi-Fi dropped: release what it held.
-            if self.commands != nil, Date().timeIntervalSince(self.lastSeen) > 6 { self.dropPhone() }
+            if self.commands != nil, Date().timeIntervalSince(self.lastSeen) > 6 { self.dropPhone("no ping for 6 seconds") }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             self?.mic.stop()
@@ -80,13 +80,31 @@ final class Server: ObservableObject {
         UserDefaults.standard.set(keyNotSaved, forKey: "keyNotSaved")
     }
 
+    @Published var driverBusy = false
+    @Published var driverError: String?
+
+    func installVoiceDriver() {
+        driverBusy = true
+        driverError = nil
+        VoiceDriver.install { [weak self] error in
+            self?.driverError = error
+            // The audio service needs a moment to start again and list the new device.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                self?.driverBusy = false
+                self?.refreshStatus()
+                if error == nil, self?.blackHoleLoaded == false { self?.driverError = "The driver is installed but not loaded yet. Restart the Mac." }
+            }
+        }
+    }
+
     func requestAccessibility() {
         AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     func refreshStatus() {
         let trusted = AXIsProcessTrusted()
-        if trusted != accessibility { accessibility = trusted; sendHello() }
+        if trusted != accessibility { Log.add("accessibility allowed: \(trusted)"); accessibility = trusted }
+        sendHello()
         objectWillChange.send()
     }
 
@@ -96,7 +114,12 @@ final class Server: ObservableObject {
         pending = [:]
         tcp?.cancel(); udp?.cancel()
         guard let udp = try? NWListener(using: Secure.parameters(key: key, udp: true)),
-              let tcp = try? NWListener(using: Secure.parameters(key: key, udp: false)) else { return }
+              let tcp = try? NWListener(using: Secure.parameters(key: key, udp: false)) else {
+            Log.add("listeners did not start")
+            return
+        }
+        tcp.stateUpdateHandler = { Log.add("tcp listener \($0), port \(tcp.port?.rawValue ?? 0)") }
+        udp.stateUpdateHandler = { Log.add("udp listener \($0), port \(udp.port?.rawValue ?? 0)") }
         self.udp = udp; self.tcp = tcp
         udp.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
@@ -116,9 +139,19 @@ final class Server: ObservableObject {
         tcp.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
             let channel = CommandChannel(connection)
+            let from = "\(connection.endpoint)"
+            Log.add("tcp connection from \(from)")
             channel.onReady = { [weak self, weak channel] in
                 guard let self, let channel, self.pending.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
-                self.dropPhone()
+                // Two paired devices must not take the Mac from each other again and again: the first one keeps it.
+                if self.commands != nil, Date().timeIntervalSince(self.lastSeen) < 3 {
+                    Log.add("refused \(from): another phone is connected")
+                    channel.send(.busy)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { channel.close() }
+                    return
+                }
+                Log.add("phone connected: \(from)")
+                self.dropPhone("a new phone connected")
                 self.commands = channel
                 self.lastSeen = Date()
                 self.phoneConnected = true
@@ -130,7 +163,7 @@ final class Server: ObservableObject {
             channel.onClose = { [weak self, weak channel] in
                 guard let self, let channel else { return }
                 self.pending[ObjectIdentifier(channel)] = nil
-                if self.commands === channel { self.dropPhone() }
+                if self.commands === channel { self.dropPhone("connection closed") }
             }
             self.hold(channel) { channel.close() }
             channel.start()
@@ -144,12 +177,13 @@ final class Server: ObservableObject {
         let id = ObjectIdentifier(channel)
         pending[id] = (channel, cancel)
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-            if self?.pending.removeValue(forKey: id) != nil { cancel() }
+            if self?.pending.removeValue(forKey: id) != nil { Log.add("handshake timeout (wrong key, or not Wingdee)"); cancel() }
         }
     }
 
     /// A lost phone must not leave a button held, the microphone open, or the input on BlackHole.
-    private func dropPhone() {
+    private func dropPhone(_ reason: String = "restart") {
+        if commands != nil { Log.add("phone dropped: \(reason)") }
         let old = commands
         commands = nil
         old?.close()
@@ -192,10 +226,11 @@ final class Server: ObservableObject {
             Cast.set(on, target: castTarget) { [weak self] nowCasting in
                 guard let self else { return }
                 self.castBusy = false
+                Log.add("cast wanted \(on), result \(nowCasting.map { "\($0)" } ?? "not found")")
                 if let nowCasting { self.casting = nowCasting }
                 self.sendHello()
             }
-        case .hello: break
+        case .hello, .busy: break
         }
     }
 
@@ -206,11 +241,13 @@ final class Server: ObservableObject {
             activeModule = id
             // The input must be BlackHole before the module starts to listen.
             // Without BlackHole the module would listen to the wrong microphone, so it does not start.
-            if module.usesMic, !mic.start() { activeModule = nil; return }
+            if module.usesMic, !mic.start() { Log.add("voice \(module.name): no BlackHole device"); activeModule = nil; return }
+            Log.add("voice \(module.name): on")
             ModuleRunner.run(module.start)
         } else {
             guard activeModule == id else { return }
             activeModule = nil
+            Log.add("voice \(module.name): off")
             ModuleRunner.run(module.stop)
             // Give the module time to take the last words before the input changes back.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in

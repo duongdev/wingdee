@@ -1,4 +1,5 @@
 import SwiftUI
+import WingdeeKit
 
 struct SettingsSheet: View {
     @EnvironmentObject var remote: Remote
@@ -26,6 +27,16 @@ struct SettingsSheet: View {
                 Section("Mac") {
                     LabeledContent("Paired with", value: remote.link?.name ?? "None")
                     Button("Forget this Mac", role: .destructive) { remote.forget(); dismiss() }
+                }
+                Section {
+                    Button("Copy debug log") { UIPasteboard.general.string = Log.text }
+                    Text(Log.text.split(separator: "\n").suffix(40).joined(separator: "\n"))
+                        .font(.caption2.monospaced())
+                        .textSelection(.enabled)
+                } header: {
+                    Text("Debug log")
+                } footer: {
+                    Text("Connection events since the app started. No key and no typed text.")
                 }
             }
             .navigationTitle("Settings")

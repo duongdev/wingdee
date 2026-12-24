@@ -32,8 +32,13 @@ struct SetupGuide: View {
                 Button("Show QR code") { showPairing = true }
             }
             step(4, "Optional: phone microphone for voice", done: server.blackHoleLoaded,
-                 "To send your voice to apps such as Skydive, install the free BlackHole 2ch audio driver, then restart the Mac. Mouse and keyboard work without it.") {
-                Button("Get BlackHole") { open("https://existential.audio/blackhole/") }
+                 "To send your voice to apps such as Skydive, the Mac needs a virtual microphone (BlackHole 2ch, free). The button downloads it, asks for your Mac password, and installs it. Sound stops for a few seconds. Mouse and keyboard work without it.") {
+                HStack {
+                    Button(VoiceDriver.installed ? "Load voice driver" : "Install voice driver") { server.installVoiceDriver() }
+                        .disabled(server.driverBusy)
+                    if server.driverBusy { ProgressView().controlSize(.small) }
+                }
+                if let error = server.driverError { Text(error).font(.callout).foregroundStyle(.orange) }
             }
             step(5, "Optional: Cast to Apple TV", done: !server.castTarget.isEmpty,
                  "Select your Apple TV one time. Then the Cast button on the iPhone starts screen mirroring.") {

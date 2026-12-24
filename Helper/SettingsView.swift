@@ -5,6 +5,7 @@ import WingdeeKit
 
 struct SettingsView: View {
     @EnvironmentObject var server: Server
+    @Environment(\.openWindow) private var openWindow
     @State private var showPairing = false
     @State private var appleTVs: [String] = []
     @State private var browser: NWBrowser?
@@ -19,8 +20,11 @@ struct SettingsView: View {
                         if !server.accessibility { Button("Allow…") { server.requestAccessibility() } }
                     }
                 }
-                LabeledContent("BlackHole microphone") {
-                    status(server.blackHoleLoaded, yes: "Ready", no: "Not loaded. Install BlackHole 2ch, then restart the Mac.")
+                LabeledContent("Voice driver") {
+                    HStack {
+                        status(server.blackHoleLoaded, yes: "Ready", no: "Not ready")
+                        if !server.blackHoleLoaded { Button("Setup guide…") { openWindow(id: "setup") } }
+                    }
                 }
                 if server.keyNotSaved {
                     Label("The Keychain did not save the pairing key. After a restart of the helper, pair the phone again with a new key.", systemImage: "exclamationmark.triangle.fill")
@@ -36,13 +40,18 @@ struct SettingsView: View {
             } header: {
                 Text("Voice modules")
             } footer: {
-                Text("An action is a shortcut (ctrl+space), a sequence (esc esc) or a URL (spokenly://start). While you talk, the Mac input changes to BlackHole. After that, your usual microphone comes back.")
+                Text("An action is a shortcut (ctrl+space), a sequence (esc esc) or a URL (spokenly://start). While you talk with “Phone microphone” on, the Mac input changes to BlackHole. After that, your usual microphone comes back.")
             }
             Section {
                 Picker("Apple TV for the Cast button", selection: $server.castTarget) {
                     Text("None (hide Cast)").tag("")
                     ForEach(Set(appleTVs + [server.castTarget]).filter { !$0.isEmpty }.sorted(), id: \.self) { Text($0).tag($0) }
                 }
+                Button("Copy debug log") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Log.text, forType: .string)
+                }
+                .help("Connection events of this session. No key and no typed text.")
             } header: {
                 Text("Cast")
             } footer: {
@@ -78,31 +87,48 @@ private struct ModuleRow: View {
     let delete: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                TextField("Name", text: $module.name).labelsHidden().frame(width: 140)
-                Toggle("Hold", isOn: $module.hold).help("On: hold the phone button to talk. Off: tap to start, tap to stop.")
-                Toggle("Phone mic", isOn: $module.usesMic)
+                TextField("Name", text: $module.name).labelsHidden().textFieldStyle(.roundedBorder).font(.headline).frame(width: 180)
                 Spacer()
-                Button("Delete", role: .destructive, action: delete)
+                Button(role: .destructive, action: delete) { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).help("Delete this module").accessibilityLabel("Delete \(module.name)")
             }
-            HStack {
-                action("Start", $module.start)
-                action("Stop", $module.stop)
-                action("Cancel", $module.cancel)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                GridRow {
+                    Text("Phone button").foregroundStyle(.secondary)
+                    Picker("Phone button", selection: $module.hold) {
+                        Text("Hold to talk").tag(true)
+                        Text("Tap to start and stop").tag(false)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+                GridRow {
+                    Text("Phone microphone").foregroundStyle(.secondary)
+                    Toggle("Send the phone microphone to the Mac", isOn: $module.usesMic).toggleStyle(.checkbox)
+                }
+                action("On start", $module.start)
+                action("On stop", $module.stop)
+                action("Cancel button", $module.cancel)
             }
         }
+        .padding(.vertical, 4)
     }
 
     private func action(_ title: String, _ text: Binding<String>) -> some View {
         let invalid = ModuleAction(text.wrappedValue) == nil
-        return HStack(spacing: 4) {
-            TextField(title, text: text, prompt: Text(title))
-                .labelsHidden()
-                .font(.system(.body, design: .monospaced))
-            if invalid {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    .help("Not a valid shortcut or URL").accessibilityLabel("\(title): not a valid shortcut or URL")
+        return GridRow {
+            Text(title).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                TextField(title, text: text, prompt: Text("No action"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+                    .frame(maxWidth: 260)
+                if invalid {
+                    Label("Not a shortcut or URL", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange)
+                }
             }
         }
     }

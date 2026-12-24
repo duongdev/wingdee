@@ -91,6 +91,8 @@ public enum Command: Codable, Equatable {
     case voice(id: String, on: Bool)
     case voiceCancel(id: String)
     case cast(on: Bool)
+    /// Mac to phone, before it closes the connection: another phone controls this Mac.
+    case busy
 }
 
 public enum Frame {

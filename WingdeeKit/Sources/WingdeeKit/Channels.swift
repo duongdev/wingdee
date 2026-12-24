@@ -41,8 +41,9 @@ public final class CommandChannel {
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready: self?.onReady?()
-            case .failed, .cancelled: self?.close()
-            case .waiting: self?.close()
+            case let .failed(error): Log.add("tcp failed: \(error)"); self?.close()
+            case let .waiting(error): Log.add("tcp waiting: \(error)"); self?.close()
+            case .cancelled: self?.close()
             default: break
             }
         }
@@ -71,6 +72,7 @@ public final class CommandChannel {
                     if let command = try? JSONDecoder().decode(Command.self, from: frame) { self.onCommand?(command) }
                 }
             }
+            if let error { Log.add("tcp receive error: \(error)") } else if isComplete { Log.add("tcp closed by the other side") }
             if error != nil || isComplete { self.close() } else { self.receive() }
         }
     }
@@ -86,7 +88,12 @@ public final class DatagramChannel {
 
     public func start() {
         connection.stateUpdateHandler = { [weak self] state in
-            if case .ready = state { self?.onReady?() }
+            switch state {
+            case .ready: Log.add("udp ready"); self?.onReady?()
+            case let .failed(error): Log.add("udp failed: \(error)")
+            case let .waiting(error): Log.add("udp waiting: \(error)")
+            default: break
+            }
         }
         connection.start(queue: .main)
         receive()
