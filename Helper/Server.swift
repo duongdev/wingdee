@@ -267,7 +267,7 @@ final class Server: ObservableObject {
             guard let self else { return }
             self.unlockTried = false
             // The password went in, then the session ended before the Mac opened: lock it again.
-            if !self.screen.inSession, Date().timeIntervalSince(self.unlockTyped) < 10 { MacLock.lock() }
+            if !self.screen.inSession, Date().timeIntervalSince(self.unlockTyped) < 10 { MacLock.lockAndCheck() }
             self.sendHello()
         }
         screen.onChange = { [weak self] in self?.sendHello() }

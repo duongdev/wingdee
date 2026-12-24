@@ -9,6 +9,15 @@ enum MacLock {
     static var canLock: Bool { dlopen(path, RTLD_NOW).map { dlsym($0, "SACLockScreenImmediate") != nil } ?? false }
     private static let path = "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"
 
+    /// Locks and checks, for 5 seconds at most.
+    static func lockAndCheck(tries: Int = 0) {
+        lock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if locked { return }
+            if tries < 10 { lockAndCheck(tries: tries + 1) } else { Log.add("the Mac did NOT lock in 5 seconds") }
+        }
+    }
+
     static func lock() {
         typealias Lock = @convention(c) () -> Int32
         guard let library = dlopen(path, RTLD_NOW),
