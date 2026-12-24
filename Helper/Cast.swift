@@ -64,8 +64,9 @@ enum Cast {
         AXUIElementPerformAction(item, kAXPressAction as CFString)
         // Give the connection time, then read the real state: the press can fail.
         sleep(2)
-        // The press was sent. If the menu cannot be read now, report the wanted state so the phone can still stop it.
-        guard let after = openMenuItem(app, target: target) else { return on }
+        // The press was sent but the menu cannot be read. Never report "off" without proof:
+        // a start reports on, a stop keeps the old state, so the phone can stop again.
+        guard let after = openMenuItem(app, target: target) else { return on ? true : nil }
         let state = isMarked(after)
         closeMenus(app)
         return state
