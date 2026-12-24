@@ -1,4 +1,5 @@
 import AVFoundation
+import WingdeeKit
 import CoreAudio
 
 /// The parts of Core Audio the helper needs: find a device, read and set the default input.
@@ -60,19 +61,44 @@ final class PhoneMic {
         previousInput = nil
     }
 
+    init() {
+        // A change of an audio device (this class changes the default input) makes the engine stop and forget its output device.
+        // Without this, the engine can start again on the Mac speakers.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            guard let self, self.running else { return }
+            if !self.openOutput() { Log.add("phone microphone: output is not BlackHole after an audio change, stopped"); self.stop() }
+        }
+    }
+
     /// False when BlackHole is not loaded.
     func start() -> Bool {
-        guard !running, var device = AudioDevices.blackHole, let unit = engine.outputNode.audioUnit else { return running }
-        guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr else { return false }
-        if player.engine == nil {
-            engine.attach(player)
-            engine.connect(player, to: engine.mainMixerNode, format: format)
-        }
-        do { try engine.start() } catch { return false }
-        player.play()
+        guard !running else { return true }
+        guard let device = AudioDevices.blackHole else { return false }
+        // Input first: the change makes the engine configure again, and that must happen before it starts.
         if AudioDevices.defaultInput != device { previousInput = AudioDevices.defaultInput }
         AudioDevices.defaultInput = device
         running = true
+        if !openOutput() { stop(); return false }
+        return true
+    }
+
+    /// Sends the engine output to BlackHole and starts it. False if the output is any other device: then nothing plays.
+    private func openOutput() -> Bool {
+        guard var device = AudioDevices.blackHole, let unit = engine.outputNode.audioUnit else { return false }
+        engine.stop()
+        let size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, size) == noErr else { return false }
+        if player.engine == nil { engine.attach(player) }
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        do { try engine.start() } catch { return false }
+        // Check what the engine really uses. The phone voice must never come out of the Mac speakers.
+        var current = AudioDeviceID(0), currentSize = size
+        guard AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &currentSize) == noErr, current == device else {
+            engine.stop()
+            return false
+        }
+        player.play()
+        Log.add("phone microphone: plays into \(AudioDevices.name(current))")
         return true
     }
 

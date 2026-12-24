@@ -4,7 +4,8 @@ import WingdeeKit
 /// The one screen: trackpad, the two hold buttons, keyboard, voice module, cast.
 struct RemoteView: View {
     @EnvironmentObject var remote: Remote
-    @StateObject private var pointer = Pointer()
+    // Not observed here: the dot moves 100 times a second, and only the ring must draw again.
+    @State private var pointer = Pointer()
     @State private var mic = Mic()
     @State private var pointing = false
     @State private var pointStart = Date()
@@ -104,8 +105,7 @@ struct RemoteView: View {
         HStack(spacing: 8) {
             Circle().fill(remote.connected ? Theme.ok : Theme.muted).frame(width: 8, height: 8).accessibilityHidden(true)
             Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(remote.connected ? (remote.latencyMs.map { "\($0) ms" } ?? "") : "Searching…")
-                .font(.footnote).foregroundStyle(Theme.muted)
+            if remote.connected { LatencyText(stats: remote.stats) } else { Text("Searching…").font(.footnote).foregroundStyle(Theme.muted) }
             Spacer(minLength: 8)
             // Changed seldom, so it is at the top and not in the thumb area.
             if let module, modules.count > 1 {
@@ -147,12 +147,7 @@ struct RemoteView: View {
             RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(pointing ? Theme.point : Theme.line)
             if pointing {
                 VStack(spacing: 10) {
-                    ZStack {
-                        Circle().stroke(Theme.point, lineWidth: 2).frame(width: 132, height: 132)
-                        // The dot follows the wrist directly: no animation between samples.
-                        Circle().fill(Theme.point).frame(width: 22, height: 22)
-                            .offset(reduceMotion ? .zero : pointer.dot)
-                    }
+                    PointerRing(pointer: pointer, still: reduceMotion)
                     Text("Pointer on").font(.subheadline.weight(.semibold))
                     Text("Turn your wrist. Release to stop.").font(.footnote).foregroundStyle(Theme.muted)
                 }
@@ -315,6 +310,27 @@ struct RemoteView: View {
         notice = text
         Haptic.error()
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if notice == text { notice = nil } }
+    }
+}
+
+private struct LatencyText: View {
+    @ObservedObject var stats: LinkStats
+
+    var body: some View {
+        Text(stats.latencyMs.map { "\($0) ms" } ?? "").font(.footnote).foregroundStyle(Theme.muted).monospacedDigit()
+    }
+}
+
+private struct PointerRing: View {
+    @ObservedObject var pointer: Pointer
+    let still: Bool
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.point, lineWidth: 2).frame(width: 132, height: 132)
+            // The dot follows the wrist directly: no animation between samples.
+            Circle().fill(Theme.point).frame(width: 22, height: 22).offset(still ? .zero : pointer.dot)
+        }
     }
 }
 

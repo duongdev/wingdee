@@ -16,11 +16,12 @@ final class Server: ObservableObject {
 
     private var tcp: NWListener?
     private var udp: NWListener?
-    private var commands: CommandChannel?
-    private var datagrams: DatagramChannel?
+    /// Every paired device that is connected now. All of them can control the Mac.
+    private var clients: [ObjectIdentifier: CommandChannel] = [:]
+    private var flows: [ObjectIdentifier: (channel: DatagramChannel, seen: Date)] = [:]
+    private let maxClients = 4
     /// Connections whose handshake is not complete. They have not proved that they have the key.
     private var pending: [ObjectIdentifier: (channel: AnyObject, cancel: () -> Void)] = [:]
-    private var lastSeen = Date()
     private var castBusy = false
     private var talkEnded = Date()
     private let mic = PhoneMic()
@@ -51,8 +52,13 @@ final class Server: ObservableObject {
             guard let self else { return }
             // The permission has no change notification.
             if AXIsProcessTrusted() != self.accessibility { self.refreshStatus() }
-            // The phone pings each second. Silence means Wi-Fi dropped: release what it held.
-            if self.commands != nil, Date().timeIntervalSince(self.lastSeen) > 6 { self.dropPhone("no ping for 6 seconds") }
+            // A phone pings each second. Silence means its Wi-Fi dropped: release what it held.
+            for (id, flow) in self.flows where Date().timeIntervalSince(flow.seen) > 6 {
+                Log.add("a phone sent no ping for 6 seconds")
+                flow.channel.connection.cancel()
+                self.flows[id] = nil
+                self.releaseHeld()
+            }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             self?.mic.stop()
@@ -126,12 +132,13 @@ final class Server: ObservableObject {
             guard let self else { return }
             let channel = DatagramChannel(connection)
             channel.onDatagram = { [weak self, weak channel] in
-                if let self, let channel, self.datagrams === channel { self.handle($0, from: channel) }
+                guard let self, let channel, self.flows[ObjectIdentifier(channel)] != nil else { return }
+                self.flows[ObjectIdentifier(channel)]?.seen = Date()
+                self.handle($0, from: channel)
             }
             channel.onReady = { [weak self, weak channel] in
                 guard let self, let channel, self.pending.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
-                self.datagrams?.connection.cancel()
-                self.datagrams = channel
+                self.flows[ObjectIdentifier(channel)] = (channel, Date())
             }
             self.hold(channel) { channel.connection.cancel() }
             channel.start()
@@ -144,27 +151,27 @@ final class Server: ObservableObject {
             Log.add("tcp connection from \(from)")
             channel.onReady = { [weak self, weak channel] in
                 guard let self, let channel, self.pending.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
-                // Two paired devices must not take the Mac from each other again and again: the first one keeps it.
-                if self.commands != nil, Date().timeIntervalSince(self.lastSeen) < 3 {
-                    Log.add("refused \(from): another phone is connected")
+                guard self.clients.count < self.maxClients else {
+                    Log.add("refused \(from): \(self.maxClients) phones are connected")
                     channel.send(.busy)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { channel.close() }
                     return
                 }
-                Log.add("phone connected: \(from)")
-                self.dropPhone("a new phone connected")
-                self.commands = channel
-                self.lastSeen = Date()
+                self.clients[ObjectIdentifier(channel)] = channel
+                Log.add("phone connected: \(from), \(self.clients.count) in all")
                 self.phoneConnected = true
                 self.sendHello()
             }
             channel.onCommand = { [weak self, weak channel] in
-                if let self, self.commands === channel { self.handle($0) }
+                if let self, let channel, self.clients[ObjectIdentifier(channel)] != nil { self.handle($0) }
             }
             channel.onClose = { [weak self, weak channel] in
                 guard let self, let channel else { return }
                 self.pending[ObjectIdentifier(channel)] = nil
-                if self.commands === channel { self.dropPhone("connection closed") }
+                guard self.clients.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
+                Log.add("phone left: \(from), \(self.clients.count) in all")
+                self.phoneConnected = !self.clients.isEmpty
+                self.releaseHeld()
             }
             self.hold(channel) { channel.close() }
             channel.start()
@@ -182,27 +189,33 @@ final class Server: ObservableObject {
         }
     }
 
-    /// A lost phone must not leave a button held, the microphone open, or the input on BlackHole.
-    private func dropPhone(_ reason: String = "restart") {
-        if commands != nil { Log.add("phone dropped: \(reason)") }
-        let old = commands
-        commands = nil
-        old?.close()
-        datagrams?.connection.cancel()
-        datagrams = nil
+    /// Closes every phone. Used when the listeners start again, for example with a new key.
+    private func dropPhone() {
+        if !clients.isEmpty { Log.add("all phones dropped") }
+        let old = clients.values
+        clients = [:]
+        old.forEach { $0.close() }
+        flows.values.forEach { $0.channel.connection.cancel() }
+        flows = [:]
         phoneConnected = false
+        releaseHeld()
+    }
+
+    /// A lost phone must not leave a button held, the microphone open, or the input on BlackHole.
+    // shortcut: the Mac does not know which phone held what, so one phone that leaves also ends a hold of another; track holds for each phone if two people use it at one time.
+    private func releaseHeld() {
         Input.releaseAll()
         if let id = activeModule { voice(id: id, on: false) }
-        mic.stop()
+        if clients.isEmpty { mic.stop() }
     }
 
     func sendHello() {
         guard let port = udp?.port?.rawValue else { return }
-        commands?.send(.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded)))
+        let hello = Command.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded))
+        clients.values.forEach { $0.send(hello) }
     }
 
     private func handle(_ datagram: Datagram, from channel: DatagramChannel) {
-        lastSeen = Date()
         switch datagram {
         case let .move(dx, dy): Input.move(dx: dx, dy: dy)
         case let .scroll(dx, dy): Input.scroll(dx: dx, dy: dy)

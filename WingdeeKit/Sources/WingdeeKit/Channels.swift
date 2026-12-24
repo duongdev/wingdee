@@ -22,6 +22,11 @@ public enum Secure {
         sec_protocol_options_set_max_tls_protocol_version(sec, .TLSv12)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
+        // A phone that left the Wi-Fi sends no close. Keepalive finds it in about 10 seconds.
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 5
+        tcp.keepaliveInterval = 2
+        tcp.keepaliveCount = 3
         return NWParameters(tls: tls, tcp: tcp)
     }
 }

@@ -7,7 +7,8 @@ final class Remote: ObservableObject {
     @Published var link: PairingLink?
     @Published var hello: Hello?
     @Published var connected = false
-    @Published var latencyMs: Int?
+    /// Changes each second. It has its own object, so only the latency text draws again and not the whole screen.
+    let stats = LinkStats()
     /// The Mac refused this phone: another paired phone controls it.
     @Published var busy = false
 
@@ -75,7 +76,7 @@ final class Remote: ObservableObject {
         datagrams?.connection.cancel(); datagrams = nil
         connected = false
         hello = nil
-        latencyMs = nil
+        stats.latencyMs = nil
         pings = [:]
     }
 
@@ -110,7 +111,8 @@ final class Remote: ObservableObject {
         channel.onDatagram = { [weak self] datagram in
             guard let self, case let .pong(id) = datagram, let sent = self.pings.removeValue(forKey: id) else { return }
             self.lastPong = Date()
-            self.latencyMs = Int((Date().timeIntervalSince(sent) * 1000).rounded())
+            let ms = Int((Date().timeIntervalSince(sent) * 1000).rounded())
+            if self.stats.latencyMs != ms { self.stats.latencyMs = ms }
         }
         channel.start()
         datagrams = channel
@@ -173,4 +175,8 @@ final class Remote: ObservableObject {
     }
 
     func audio(_ pcm: Data) { datagrams?.send(.audio(pcm)) }
+}
+
+final class LinkStats: ObservableObject {
+    @Published var latencyMs: Int?
 }
