@@ -15,7 +15,8 @@ struct HoldButton: View {
     let press: () -> Void
     let release: () -> Void
 
-    @State private var touching = false
+    // Goes back to false when the touch ends and also when the system cancels it.
+    @GestureState private var down = false
 
     private func toggle() {
         if isOn && !pressToggles { release() } else { press() }
@@ -30,13 +31,9 @@ struct HoldButton: View {
         .foregroundStyle(isOn ? onTint : Theme.text)
         .background(isOn ? tint : Theme.raised, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !touching { touching = true; press() } }
-                .onEnded { _ in touching = false; release() }
-        )
-        // SwiftUI does not report a cancelled touch. When the owner turns the button off, accept the next press.
-        .onChange(of: isOn) { _, on in if !on { touching = false } }
+        .gesture(DragGesture(minimumDistance: 0).updating($down) { _, down, _ in down = true })
+        // One press and one release for each touch, whatever the owner does to isOn in between.
+        .onChange(of: down) { _, down in if down { press() } else { release() } }
         .sensoryFeedback(.impact(weight: .medium), trigger: isOn)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)

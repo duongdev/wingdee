@@ -41,6 +41,15 @@ struct RemoteView: View {
                 VStack(spacing: 12) {
                     header
                     if showKeys && compact {
+                        // The talk button is hidden here. A locked microphone must stay visible and stoppable.
+                        if talking {
+                            HStack {
+                                statusLine
+                                Spacer()
+                                Button("Stop listening") { endTalk(); Haptic.firm() }
+                                    .font(.subheadline.weight(.bold)).foregroundStyle(Theme.talk).frame(minHeight: 44)
+                            }
+                        }
                         // The system keyboard covers the lower half, so the keys go to the top.
                         KeyboardPanel(remote: remote, autofocus: true) { showKeys = false }
                             .frame(maxHeight: .infinity, alignment: .top)
@@ -75,11 +84,11 @@ struct RemoteView: View {
         .background(Theme.ground.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { SettingsSheet() }
         .onChange(of: remote.connected) { _, connected in
-            if connected { Haptic.success() } else { Haptic.warning(); stopPointing(click: false); talkingModule = nil; talkLocked = false; mic.stop() }
+            if connected { Haptic.success() } else { Haptic.warning(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop() }
         }
         // The system can take a touch away with no "ended" event. Do not leave the pointer or the microphone on.
         .onChange(of: phase) { _, phase in
-            if phase != .active { stopPointing(click: false); endTalk() }
+            if phase != .active { stopPointing(click: false); endTalk(); skipRelease = false }
         }
         .onDisappear { pointer.stop(); mic.stop() }
     }
@@ -189,7 +198,7 @@ struct RemoteView: View {
                         tint: Theme.talk, onTint: Theme.onTalk, isOn: talking, pressToggles: true,
                         press: {
                             // A press while it listens (locked) stops it. The release of that press must do nothing.
-                            if talking { endTalk(); skipRelease = true } else { beginTalk(module); talkStart = Date() }
+                            if talking { endTalk(); skipRelease = true } else { skipRelease = false; beginTalk(module); talkStart = Date() }
                         },
                         release: {
                             if skipRelease { skipRelease = false; return }
@@ -268,9 +277,9 @@ struct RemoteView: View {
     }
 
     private func endTalk() {
+        talkLocked = false
         guard let module = talkingModule else { return }
         talkingModule = nil
-        talkLocked = false
         mic.stop()
         remote.send(.voice(id: module.id, on: false))
     }
