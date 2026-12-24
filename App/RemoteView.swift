@@ -39,6 +39,10 @@ struct RemoteView: View {
     @State private var raised = false
     @StateObject private var layout = PadLayout()
     @State private var editing = false
+    /// Edit mode shows the Mac screen view, with a placeholder for the picture.
+    @State private var editScreen = false
+    /// The side column of the Mac screen view has room for the scroll strip.
+    @State private var columnStrip = true
     /// The trackpad covers the whole screen.
     @State private var padFull = false
     @Namespace private var padSpace
@@ -150,7 +154,8 @@ struct RemoteView: View {
             if let status { statusLine.padding(.top, 64).padding(.horizontal, 24).transition(.move(edge: .top).combined(with: .opacity)).id(status).allowsHitTesting(false) }
         }
         .animation(.snappy(duration: 0.25), value: status)
-        .overlay { if screenSession { sessionView.transition(.opacity) } }
+        .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }
+        .onChange(of: editing) { if !editing { editScreen = false } }
         .onChange(of: "\(screenSession) \(screenOn) \(remote.hello?.screenPort ?? 0) \(remote.connected)", initial: true) { watchScreen() }
         // Above the full screen trackpad: the countdown must always show.
         .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }
@@ -206,20 +211,26 @@ struct RemoteView: View {
             // Duo: the system keeps a column at one side for the status items and the camera. The buttons go there, so the picture loses nothing.
             let lead = geo.safeAreaInsets.leading >= 60, trail = geo.safeAreaInsets.trailing >= 60
             let inColumn = lead || trail
+            let edit = editing && editScreen
             let picture = ZStack {
-                if screen.aspect == nil {
+                if edit {
+                    sessionPlaceholder
+                } else if screen.aspect == nil {
                     VStack(spacing: 10) { ProgressView(); Text("Waiting for the Mac screen").font(.footnote).foregroundStyle(Theme.muted) }
                 }
-                ScreenView(stream: screen).aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                if !edit {
+                    ScreenView(stream: screen).aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
             }
             let keys = KeyboardPanel(remote: remote, layout: layout, editing: false, autofocus: true) { sessionKeys = false }
             let column = VStack(spacing: 8) {
                 sessionButtons(.sessionTop, tall: true)
                 // The free room between the two button places scrolls the Mac, when it is long enough for a thumb.
-                GeometryReader { room in if room.size.height >= 110 { ScrollStrip(remote: remote) } }
+                GeometryReader { room in if room.size.height >= 110 { ScrollStrip(remote: remote).disabled(edit).opacity(edit ? 0.35 : 1) } }
+                    .onGeometryChange(for: Bool.self) { $0.size.height >= 110 } action: { columnStrip = $0 }
                 sessionButtons(.session, tall: true)
-                endButton.frame(height: 52)
+                endButton.frame(height: 52).disabled(edit).opacity(edit ? 0.35 : 1)
             }
             // Clear of the camera: at the top of the column, or at its bottom when the folded phone is turned one way.
             .padding(.top, inColumn ? 84 : landscape ? 16 : 0).padding(.bottom, inColumn && landscape ? 84 : landscape ? 16 : 0)
@@ -229,7 +240,7 @@ struct RemoteView: View {
                     // The picture is the trackpad: all of the screen is for the Mac.
                     ZStack(alignment: .top) {
                         picture.frame(maxWidth: .infinity, maxHeight: .infinity).onGeometryChange(for: CGSize.self) { $0.size } action: { screenSlot = $0 }
-                        Trackpad(remote: remote).accessibilityLabel("Trackpad")
+                        if !edit { Trackpad(remote: remote).accessibilityLabel("Trackpad") }
                         if sessionKeys { keys.padding(8).background(Theme.ground.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                     }
                 } else {
@@ -248,16 +259,18 @@ struct RemoteView: View {
                                 RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.line)
                                 Text("Trackpad").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.8)).accessibilityHidden(true)
                                 Trackpad(remote: remote).accessibilityLabel("Trackpad")
-                                // With the system column, the strip is in the column.
-                                if !inColumn { ScrollStrip(remote: remote).frame(width: 48).padding(8).frame(maxWidth: .infinity, alignment: .trailing) }
+                                // With the system column, the strip is in the column when it has room there.
+                                if !inColumn || !columnStrip { ScrollStrip(remote: remote).frame(width: 48).padding(8).frame(maxWidth: .infinity, alignment: .trailing) }
                             }
+                            .disabled(edit).opacity(edit ? 0.35 : 1)
                         }
-                        if !inColumn { HStack(spacing: 8) { endButton; sessionButtons(.sessionTop, tall: false); sessionButtons(.session, tall: false) }.frame(height: 52) }
+                        if !inColumn { HStack(spacing: 8) { endButton.disabled(edit).opacity(edit ? 0.35 : 1); sessionButtons(.sessionTop, tall: false); sessionButtons(.session, tall: false) }.frame(height: 52) }
                     }
                 }
                 if trail { column.frame(width: geo.safeAreaInsets.trailing - 14) } else if !lead && landscape { column.frame(width: 64) }
             }
             .buttonStyle(.plain)
+            .modifier(PadReorder(editing: edit, layout: layout))
             .padding(.leading, lead ? 8 : 6).padding(.trailing, trail ? 8 : 6).padding(.vertical, landscape ? 4 : 6)
             // Turned, the picture also uses the strip of the home bar. The bar hides by itself. ignoresSafeArea did not grow the row here, so the height is set.
             .frame(height: landscape ? geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom : nil)
@@ -265,6 +278,8 @@ struct RemoteView: View {
             .ignoresSafeArea(.container, edges: lead ? .leading : trail ? .trailing : [])
         }
         .background(Theme.ground.ignoresSafeArea())
+        // The remote under this view is not for VoiceOver while this view shows.
+        .accessibilityAddTraits(.isModal)
         .ignoresSafeArea(.keyboard)
         // The time and Wi-Fi go away. The system still keeps its column on a Duo, so the buttons use it.
         .statusBarHidden()
@@ -273,8 +288,8 @@ struct RemoteView: View {
         .defersSystemGestures(on: .bottom)
         .modifier(HingeWatch(halfOpen: $halfOpen))
         // After the layout is still for a moment (a fold or a turn passes many sizes), ask the Mac for a screen of this shape.
-        .task(id: "\(screenSlot) \(screenScale)") {
-            guard screenSlot.width > 100, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+        .task(id: "\(screenSlot) \(screenScale) \(screenSession)") {
+            guard screenSession, screenSlot.width > 100, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
             // A Mac desktop under 800 points wide is too small to use, so a small room gets more Mac points for each phone point.
             let scale = screenScale == 0 ? 0 : max(screenScale, 800 / screenSlot.width)
             remote.send(.screenSize(width: Int(screenSlot.width * scale), height: Int(screenSlot.height * scale)))
@@ -296,22 +311,60 @@ struct RemoteView: View {
         .accessibilityLabel("End the Mac screen")
     }
 
-    /// The buttons the user selected for the top or the bottom of this view (Settings > Buttons > Mac screen view).
-    @ViewBuilder private func sessionButtons(_ place: PadPlace, tall: Bool) -> some View {
-        ForEach(layout[place].filter { shown([PadEntry(button: $0.button.remoteForm)], keyboard: true).isEmpty == false }) { entry in
-            let button = entry.button.remoteForm
-            Group {
-                if button.id == PadButton.keyboard.id {
-                    Button { sessionKeys.toggle(); Haptic.tap() } label: { PadCap(title: "Keys", symbol: "keyboard") }
-                        .accessibilityLabel(sessionKeys ? "Hide the keyboard" : "Keyboard")
-                } else if button.id == PadButton.rightClick.id {
-                    Button { remote.click(.right); Haptic.tap() } label: { PadCap(title: "Right", symbol: "cursorarrow.click.2") }
-                        .accessibilityLabel("Right click")
-                } else {
-                    padButton(button, keyboard: true)
+    /// What is in the place of the Mac picture in edit mode. Its free room has the add menus.
+    private var sessionPlaceholder: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "display").font(.largeTitle).foregroundStyle(Theme.muted).accessibilityHidden(true)
+            Text("The Mac screen shows here").font(.subheadline.weight(.semibold))
+            Text("Hold and drag a button to move it.").font(.caption).foregroundStyle(Theme.muted)
+            HStack(spacing: 8) {
+                PadAddMenu(layout: layout, place: .sessionTop, buttons: layout.unused(in: .sessionTop), title: "Add to the top")
+                PadAddMenu(layout: layout, place: .session, buttons: layout.unused(in: .session), title: "Add to the bottom")
+            }
+            .frame(maxWidth: 360).frame(height: 44)
+            HStack(spacing: 8) {
+                Button { editScreen = false; Haptic.tap() } label: {
+                    Text("Remote").font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 44)
+                        .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                }
+                .accessibilityLabel("Edit the remote")
+                Button { editing = false; Haptic.success() } label: {
+                    Text("Done").font(.subheadline.weight(.bold)).padding(.horizontal, 18).frame(height: 44)
+                        .foregroundStyle(Theme.ground).background(Theme.text, in: Capsule())
                 }
             }
-            .frame(height: tall ? (button.id == PadButton.talk.id ? 84 : 52) : nil)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+    }
+
+    /// The buttons the user selected for the top or the bottom of this view. In edit mode they are tiles to drag.
+    @ViewBuilder private func sessionButtons(_ place: PadPlace, tall: Bool) -> some View {
+        let edit = editing && editScreen
+        let list = layout[place].filter { edit || !shown([PadEntry(button: $0.button.remoteForm)], keyboard: true).isEmpty }
+        if !list.isEmpty {
+            // Its own stack: buttons that can be dragged must be the only content of their container.
+            let stack = tall ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            stack {
+                entries(PadSpot(place: place), list) { entry in
+                    let button = entry.button.remoteForm
+                    Group {
+                        if edit {
+                            PadEditTile(entry: entry, layout: layout)
+                        } else if button.id == PadButton.keyboard.id {
+                            Button { sessionKeys.toggle(); Haptic.tap() } label: { PadCap(title: "Keys", symbol: "keyboard") }
+                                .accessibilityLabel(sessionKeys ? "Hide the keyboard" : "Keyboard")
+                        } else if button.id == PadButton.rightClick.id {
+                            Button { remote.click(.right); Haptic.tap() } label: { PadCap(title: "Right", symbol: "cursorarrow.click.2") }
+                                .accessibilityLabel("Right click")
+                        } else {
+                            padButton(button, keyboard: true)
+                        }
+                    }
+                    .frame(height: tall ? (button.id == PadButton.talk.id ? 84 : 52) : nil)
+                }
+            }
         }
     }
 
@@ -459,6 +512,14 @@ struct RemoteView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(showKeys ? "Edit the remote" : "Edit the keyboard view")
+            }
+            if screenOn {
+                Button { editScreen = true; Haptic.tap() } label: {
+                    Image(systemName: "display").font(.subheadline.weight(.semibold)).frame(width: 44, height: 44)
+                        .background(Theme.surface, in: Circle()).overlay(Circle().stroke(Theme.line))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit the Mac screen view")
             }
             Button { editing = false; Haptic.success() } label: {
                 Text("Done").font(.subheadline.weight(.bold)).padding(.horizontal, 18).frame(height: 44)
