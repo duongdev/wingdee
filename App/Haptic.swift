@@ -4,6 +4,7 @@ import UIKit
 enum Haptic {
     private static let light = UIImpactFeedbackGenerator(style: .light)
     private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    private static let heavy = UIImpactFeedbackGenerator(style: .heavy)
     private static let selection = UISelectionFeedbackGenerator()
     private static let notice = UINotificationFeedbackGenerator()
 
@@ -13,6 +14,14 @@ enum Haptic {
     static func firm() { rigid.impactOccurred() }
     /// One step of a scroll, or a choice changed.
     static func tick() { selection.selectionChanged() }
+    /// Raise to talk has no screen to look at, so start and stop must be clear and different in the hand.
+    /// Start: soft then strong, it goes up. Stop: strong then soft, it goes down.
+    static func talkOn() { pair(0.5, 1) }
+    static func talkOff() { pair(1, 0.4) }
+    private static func pair(_ first: CGFloat, _ second: CGFloat) {
+        heavy.impactOccurred(intensity: first)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { heavy.impactOccurred(intensity: second) }
+    }
     static func success() { notice.notificationOccurred(.success) }
     static func warning() { notice.notificationOccurred(.warning) }
     static func error() { notice.notificationOccurred(.error) }

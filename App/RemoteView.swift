@@ -123,7 +123,7 @@ struct RemoteView: View {
         // Only while the remote is in use: the sensor turns the screen off when something is near it.
         .onChange(of: raiseToTalk && phase == .active && !editing, initial: true) { _, on in UIDevice.current.isProximityMonitoringEnabled = on }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.proximityStateDidChangeNotification)) { _ in
-            if UIDevice.current.proximityState { raise() } else if raised { raised = false; endTalk(); Haptic.tick() }
+            if UIDevice.current.proximityState { raise() } else if raised { raised = false; endTalk(); Haptic.talkOff() }
         }
         .onChange(of: talking) { _, talking in if !talking { raised = false } }
         .onDisappear {
@@ -491,7 +491,7 @@ struct RemoteView: View {
             beginTalk(module)
             guard talking else { return }
             raised = true
-            Haptic.firm()
+            Haptic.talkOn()
             Task { @MainActor in
                 // A phone in a pocket or face down also covers the sensor. No voice for 10 s: stop.
                 var quiet = 0
@@ -499,7 +499,7 @@ struct RemoteView: View {
                     try? await Task.sleep(for: .milliseconds(500))
                     quiet = MicLevel.shared.target > 0.3 ? 0 : quiet + 1
                 }
-                if raised { raised = false; endTalk(); Haptic.tick() }
+                if raised { raised = false; endTalk(); Haptic.talkOff() }
             }
         }
     }
