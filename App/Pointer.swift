@@ -7,6 +7,8 @@ final class Pointer: ObservableObject {
     /// Last motion, for the ring on screen. Unit: points of dot travel.
     @Published var dot = CGSize.zero
     private let motion = CMMotionManager()
+    /// For a locked pointer: the phone on a table, screen up or down, does not move the cursor.
+    var pauseWhenFlat = false
     private var lastTime: TimeInterval?
     private var steadyX = PointerFilter(strength: 0)
     private var steadyY = PointerFilter(strength: 0)
@@ -26,6 +28,7 @@ final class Pointer: ObservableObject {
             guard let last = self.lastTime else { return }
             let dt = data.timestamp - last
             let r = data.rotationRate, g = data.gravity
+            if self.pauseWhenFlat, abs(g.z) > 0.92 { self.dot = .zero; return }
             // Turn about the vertical axis (left and right) and about the phone's short axis (up and down).
             var yaw = self.steadyX.filter(r.x * g.x + r.y * g.y + r.z * g.z, dt: dt)
             var pitch = self.steadyY.filter(-r.x, dt: dt)
@@ -43,6 +46,7 @@ final class Pointer: ObservableObject {
 
     func stop() {
         motion.stopDeviceMotionUpdates()
+        pauseWhenFlat = false
         dot = .zero
     }
 }

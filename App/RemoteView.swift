@@ -9,6 +9,10 @@ struct RemoteView: View {
     @State private var mic = Mic()
     @State private var dictation = Dictation()
     @State private var pointing = false
+    /// The pointer stays on with no thumb on the button.
+    @State private var pointLocked = false
+    /// The press that took the lock off: its release must not act.
+    @State private var skipPointRelease = false
     @State private var pointStart = Date()
     @State private var talkingModule: VoiceModuleInfo?
     @State private var notice: String?
@@ -199,7 +203,7 @@ struct RemoteView: View {
                 VStack(spacing: 10) {
                     PointerRing(pointer: pointer, still: reduceMotion)
                     Text("Pointer on").font(.subheadline.weight(.semibold))
-                    Text("Turn your wrist. Release to stop.").font(.footnote).foregroundStyle(Theme.muted)
+                    Text(pointLocked ? "Turn your wrist. Tap here to click.\nTap the button to stop." : "Turn your wrist. Release to stop.").multilineTextAlignment(.center).font(.footnote).foregroundStyle(Theme.muted)
                 }
                 .accessibilityElement(children: .combine)
             } else {
@@ -381,9 +385,21 @@ struct RemoteView: View {
             HStack(spacing: 8) {
                 if let module, !talkMoved { talkButton(module).frame(width: (row.size.width - 8) * 0.42) }
                 HoldButton(
-                    title: "Hold to point", subtitle: "Tap to click", activeTitle: "Pointing", activeSubtitle: "Release to stop",
+                    title: "Hold to point", subtitle: "Tap to click",
+                    activeTitle: pointLocked ? "Pointer locked" : "Pointing", activeSubtitle: pointLocked ? "Tap to stop" : "Release to stop · slide up to lock",
                     tint: Theme.point, onTint: Theme.onPoint, isOn: pointing, pressToggles: false,
-                    press: startPointing, release: { stopPointing(click: true) }
+                    slideUp: {
+                        guard pointing, !pointLocked else { return }
+                        pointLocked = true
+                        pointer.pauseWhenFlat = true
+                        Haptic.talkOn()
+                    },
+                    press: {
+                        if pointLocked { skipPointRelease = true; stopPointing(click: false); Haptic.talkOff() } else { startPointing() }
+                    },
+                    release: {
+                        if skipPointRelease { skipPointRelease = false } else if !pointLocked { stopPointing(click: true) }
+                    }
                 )
             }
         }
@@ -411,6 +427,7 @@ struct RemoteView: View {
     private func stopPointing(click: Bool) {
         guard pointing else { return }
         pointing = false
+        pointLocked = false
         pointer.stop()
         // A short press is a click, not a move.
         if click, Date().timeIntervalSince(pointStart) < 0.25 { remote.click(.left); Haptic.tap() }
@@ -448,6 +465,8 @@ struct RemoteView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             // 0.3 s: a hand that passes over the sensor is not a raise.
             guard UIDevice.current.proximityState, !talking, let module else { return }
+            // The phone at the mouth is not a pointer.
+            stopPointing(click: false)
             beginTalk(module)
             guard talking else { return }
             raised = true

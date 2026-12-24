@@ -16,11 +16,17 @@ struct HoldButton: View {
     var level: MicLevel?
     /// A symbol name. Then the button is small and shows only the symbol, for a narrow place.
     var icon: String?
+    /// The thumb went up by `slideDistance` while it holds the button. Then the button shows a lock as the target of the slide.
+    var slideUp: (() -> Void)?
     let press: () -> Void
     let release: () -> Void
+    private let slideDistance: CGFloat = 44
 
     // Goes back to false when the touch ends and also when the system cancels it.
     @GestureState private var down = false
+    /// How far up the thumb is now, and if this touch did its slide already.
+    @GestureState private var lift: CGFloat = 0
+    @State private var slid = false
 
     private func toggle() {
         if isOn && !pressToggles { release() } else { press() }
@@ -46,9 +52,26 @@ struct HoldButton: View {
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
         .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .gesture(DragGesture(minimumDistance: 0).updating($down) { _, down, _ in down = true })
+        .overlay(alignment: .top) {
+            if slideUp != nil, down, isOn, !slid {
+                // It grows as the thumb comes near, so the person sees how far to go.
+                Label("Slide up to lock", systemImage: "lock.fill").labelStyle(.iconOnly).font(.footnote.weight(.bold))
+                    .foregroundStyle(onTint).padding(8).background(.white.opacity(0.35), in: Circle())
+                    .scaleEffect(1 + min(1, lift / slideDistance) * 0.5)
+                    .offset(y: -18)
+                    .accessibilityHidden(true)
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($down) { _, down, _ in down = true }
+                .updating($lift) { drag, lift, _ in lift = max(0, -drag.translation.height) }
+        )
         // One press and one release for each touch, whatever the owner does to isOn in between.
-        .onChange(of: down) { _, down in if down { press() } else { release() } }
+        .onChange(of: down) { _, down in if down { press() } else { slid = false; release() } }
+        .onChange(of: lift >= slideDistance) { _, far in
+            if far, !slid, let slideUp { slid = true; slideUp() }
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: isOn)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
