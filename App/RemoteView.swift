@@ -24,6 +24,8 @@ struct RemoteView: View {
     @AppStorage("keepAwake") private var keepAwake = true
     @StateObject private var layout = PadLayout()
     @State private var editing = false
+    /// The reach value when a drag on the resize handle started.
+    @State private var reachStart: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
@@ -75,6 +77,7 @@ struct RemoteView: View {
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
                                 trackpad.disabled(editing).opacity(editing ? 0.35 : 1)
+                                    .overlay(alignment: .top) { if editing { resizeHandle(base: geo.size.height - 80) } }
                                 if !stripInColumn { stripColumn.frame(width: 52) }
                             }
                             if editing || !layout[.below].isEmpty { padRow(.below, height: 52, keyboard: compact) }
@@ -187,6 +190,34 @@ struct RemoteView: View {
                 .accessibilityHint("Move with one finger. Tap to click. Press and hold to drag.")
                 .accessibilityAction(named: "Click") { remote.click(.left) }
                 .accessibilityAction(named: "Right click") { remote.click(.right) }
+        }
+    }
+
+    /// On the top edge of the trackpad in edit mode: drag it up or down to change the trackpad height.
+    /// It changes the same value as "Controls height" in Settings.
+    private func resizeHandle(base: CGFloat) -> some View {
+        VStack(spacing: 6) {
+            Capsule().fill(Theme.ok).frame(width: 64, height: 6)
+            Label("Drag to resize", systemImage: "arrow.up.and.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.ok)
+        }
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
+        .padding(.top, 8)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = reachStart ?? reach
+                    reachStart = start
+                    // Up makes the trackpad taller.
+                    reach = min(1, max(0.55, start - drag.translation.height / max(base, 1)))
+                }
+                .onEnded { _ in reachStart = nil; Haptic.tick() }
+        )
+        .accessibilityElement()
+        .accessibilityLabel("Trackpad height")
+        .accessibilityValue("\(Int(reach * 100)) percent")
+        .accessibilityAdjustableAction { direction in
+            reach = min(1, max(0.55, reach + (direction == .increment ? 0.05 : -0.05)))
         }
     }
 
