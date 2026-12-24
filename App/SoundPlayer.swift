@@ -9,6 +9,7 @@ final class SoundPlayer {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
     private var format: AVAudioFormat?
+    private var decoder: SoundDecoder?
     /// Frames given to the player and not played yet.
     private var queued = 0
     var muted = false { didSet { if muted { stop() } } }
@@ -17,18 +18,13 @@ final class SoundPlayer {
 
     func play(_ packet: SoundPacket) {
         guard !muted, !Self.micBusy else { return }
+        if decoder?.format.sampleRate != Double(packet.rate) { decoder = SoundDecoder(rate: Double(packet.rate)) }
+        // Decode also when the packet is not played: the decoder needs every packet in order.
+        guard let decoder, let buffer = decoder.decode(packet.data) else { return }
         if format?.sampleRate != Double(packet.rate) || !engine.isRunning { guard start(rate: Double(packet.rate)) else { return } }
-        let frames = packet.samples.count / 4
+        let frames = Int(buffer.frameLength)
         // More than a quarter second in the queue: the network gave a burst. Drop, so the sound does not fall behind the picture.
-        guard let format, frames > 0, queued < Int(format.sampleRate) / 4, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
-              let left = buffer.floatChannelData?[0], let right = buffer.floatChannelData?[1] else { return }
-        buffer.frameLength = AVAudioFrameCount(frames)
-        packet.samples.withUnsafeBytes { raw in
-            for frame in 0..<frames {
-                left[frame] = Float(raw.loadUnaligned(fromByteOffset: frame * 4, as: Int16.self)) / 32768
-                right[frame] = Float(raw.loadUnaligned(fromByteOffset: frame * 4 + 2, as: Int16.self)) / 32768
-            }
-        }
+        guard let format, queued < Int(format.sampleRate) / 4 else { return }
         queued += frames
         node.scheduleBuffer(buffer) { [weak self] in DispatchQueue.main.async { self?.queued -= frames } }
     }

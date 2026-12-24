@@ -87,25 +87,24 @@ public struct SoundPacket: Equatable {
     /// The first byte of the body. A picture has 0 or 1 there.
     public static let mark: UInt8 = 2
     public var rate: UInt32
-    /// Stereo Int16 in the byte order of the Mac and the iPhone (little-endian), left then right.
-    // shortcut: not compressed, 1.5 Mbit/s at 48 kHz; use AAC or Opus when a slow link needs it.
-    public var samples: Data
+    /// One AAC packet, stereo, at `rate`.
+    public var data: Data
 
     public init?(_ body: Data) {
         let body = Data(body)
         guard body.count >= 5, body[0] == Self.mark else { return nil }
         rate = body[1..<5].reduce(0) { $0 << 8 | UInt32($1) }
-        samples = Data(body[5...])
-        guard rate >= 8000, rate <= 192_000, samples.count % 4 == 0 else { return nil }
+        data = Data(body[5...])
+        guard rate >= 8000, rate <= 192_000, !data.isEmpty else { return nil }
     }
 
     /// With the 4-byte length in front, ready to send.
-    public static func packet(rate: UInt32, samples: Data) -> Data {
+    public static func packet(rate: UInt32, data: Data) -> Data {
         var out = Data()
-        withUnsafeBytes(of: UInt32(samples.count + 5).bigEndian) { out.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt32(data.count + 5).bigEndian) { out.append(contentsOf: $0) }
         out.append(mark)
         withUnsafeBytes(of: rate.bigEndian) { out.append(contentsOf: $0) }
-        out.append(samples)
+        out.append(data)
         return out
     }
 }

@@ -145,6 +145,8 @@ public enum Command: Codable, Equatable {
     case unlock(password: String)
     /// The phone wants the sound of the Mac in the Mac screen session, or not. The Mac speakers are silent while it is on. Off at the start of each session.
     case screenSound(Bool)
+    /// Phone to Mac, one time each second in a Mac screen session: how many milliseconds behind its best the phone shows the frames. The Mac lowers the quality when this is high.
+    case screenLag(ms: Int)
     /// A double tap with two fingers.
     case smartZoom
     /// Mac to phone, before it closes the connection: another phone controls this Mac.

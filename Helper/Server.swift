@@ -332,6 +332,7 @@ final class Server: ObservableObject {
         case let .screenSize(width, height): screen.resize(CGSize(width: width, height: height))
         case let .unlock(password): unlock(password)
         case let .screenSound(on): screen.setSound(on)
+        case let .screenLag(ms): screen.setLag(ms)
         case .hello, .busy: break
         }
     }

@@ -12,7 +12,7 @@ final class SoundTap {
     // The first start waits for the answer to the permission prompt, for as long as it takes. Never on the main queue: that hangs the helper in a session.
     private let queue = DispatchQueue(label: "dev.duong.wingdee.sound")
 
-    /// `send` runs on the audio thread with one sound packet: stereo Int16.
+    /// `send` runs on the audio thread with one sound packet.
     func start(send: @escaping @Sendable (Data) -> Void) { queue.async { self.begin(send) } }
     func stop() { queue.async { self.end() } }
 
@@ -48,6 +48,8 @@ final class SoundTap {
         ]
         guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &device) == noErr else { Log.add("sound: no device"); end(); return }
         let rate = UInt32(format.mSampleRate)
+        guard let codec = SoundEncoder(rate: format.mSampleRate) else { Log.add("sound: no encoder"); end(); return }
+        nonisolated(unsafe) let encoder = codec
         nonisolated(unsafe) var quiet = 0
         let made = AudioDeviceCreateIOProcIDWithBlock(&proc, device, nil) { _, input, _, _, _ in
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
@@ -57,19 +59,20 @@ final class SoundTap {
             let right = split ? buffers[1].mData?.assumingMemoryBound(to: Float.self) : nil
             let channels = split ? 1 : max(Int(first.mNumberChannels), 1)
             let frames = Int(first.mDataByteSize) / 4 / channels
-            var samples = [Int16](repeating: 0, count: frames * 2)
             var peak: Float = 0
-            for frame in 0..<frames {
-                let l = left[frame * channels]
-                let r = split ? (right?[frame] ?? l) : channels > 1 ? left[frame * channels + 1] : l
-                peak = max(peak, abs(l), abs(r))
-                samples[frame * 2] = Int16(max(-1, min(1, l)) * 32767)
-                samples[frame * 2 + 1] = Int16(max(-1, min(1, r)) * 32767)
+            let packets = encoder.encode(frames: frames) { outLeft, outRight in
+                for frame in 0..<frames {
+                    let l = left[frame * channels]
+                    let r = split ? (right?[frame] ?? l) : channels > 1 ? left[frame * channels + 1] : l
+                    peak = max(peak, abs(l), abs(r))
+                    outLeft[frame] = l
+                    outRight[frame] = r
+                }
             }
             // Silence is not sent, after a short tail so the end of a sound is not cut.
             quiet = peak < 0.0005 ? quiet + 1 : 0
             guard quiet < 20 else { return }
-            send(SoundPacket.packet(rate: rate, samples: samples.withUnsafeBufferPointer { Data(buffer: $0) }))
+            for packet in packets { send(SoundPacket.packet(rate: rate, data: packet)) }
         }
         guard made == noErr, AudioDeviceStart(device, proc) == noErr else { Log.add("sound: no start"); end(); return }
         Log.add("sound on, \(rate) Hz")

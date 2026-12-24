@@ -159,6 +159,8 @@ struct RemoteView: View {
         .animation(.snappy(duration: 0.25), value: status)
         .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }
         .onChange(of: editing) { if !editing { editScreen = false } }
+        // The Mac lowers the quality of the picture when the phone is late.
+        .onChange(of: screen.lag) { _, lag in if screenSession, lag > 0 { remote.send(.screenLag(ms: lag)) } }
         // The Mac sends its sound only to a phone that asks, after the picture came.
         .task(id: "\(screenSession) \(screen.aspect != nil) \(screenSound)") {
             screen.sound.muted = !screenSound
@@ -246,6 +248,16 @@ struct RemoteView: View {
                 if !edit {
                     ScreenView(stream: screen).aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(alignment: .topLeading) {
+                            if screen.lag >= 300 {
+                                Label("Slow connection, \(screen.lag) ms late", systemImage: "wifi.exclamationmark")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.text)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(Theme.surface.opacity(0.9), in: Capsule())
+                                    .padding(8).allowsHitTesting(false).transition(.opacity)
+                            }
+                        }
+                        .animation(.default, value: screen.lag >= 300)
                 }
             }
             let keys = KeyboardPanel(remote: remote, layout: layout, editing: false, autofocus: true) { sessionKeys = false }

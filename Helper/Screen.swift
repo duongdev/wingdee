@@ -29,7 +29,16 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var waiting = 0
     /// The phone is late: frames are thrown away until a key frame can go out. Main queue.
     private var dropping = false
+    /// The quality for this path. Main queue.
+    private var rate = LinkRate()
+    private var rateTimer: Timer?
+    private var worstBacklog = 0
+    private var lag: (ms: Int, at: Date)?
     // Capture queue.
+    private var frameGap = 0.0
+    /// A copy of the bit rate for a new encoder (the phone turned: new size, same path).
+    private var bitRateNow = LinkRate().bitRate
+    private var lastFrame = 0.0
     private var encoder: VTCompressionSession?
     private var wantKey = true
     private let queue = DispatchQueue(label: "dev.duong.wingdee.screen")
@@ -91,7 +100,36 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     var onChange: (() -> Void)?
     var inSession: Bool { viewer != nil }
 
+    /// The phone says how late it shows the frames.
+    func setLag(_ ms: Int) { lag = (max(0, ms), Date()) }
+
+    private func watchRate() {
+        rate = LinkRate()
+        worstBacklog = 0
+        lag = nil
+        queue.async { self.frameGap = 0; self.bitRateNow = LinkRate().bitRate }
+        rateTimer?.invalidate()
+        rateTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, self.viewer != nil else { return }
+            let fresh = self.lag.flatMap { Date().timeIntervalSince($0.at) < 3 ? $0.ms : nil }
+            let changed = self.rate.report(lag: fresh, backlog: self.dropping ? 9 : self.worstBacklog, now: Date().timeIntervalSinceReferenceDate)
+            self.worstBacklog = 0
+            guard changed else { return }
+            let bits = self.rate.bitRate, frames = self.rate.frameRate
+            Log.add("screen quality: \(bits / 1000) kbit/s, \(frames) frames/s (lag \(fresh.map { "\($0) ms" } ?? "not known"))")
+            self.queue.async {
+                // A little under the gap, so a frame that comes a moment early is not thrown away.
+                self.frameGap = frames >= 60 ? 0 : 0.9 / Double(frames)
+                self.bitRateNow = bits
+                guard let encoder = self.encoder else { return }
+                VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: bits as CFNumber)
+                VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frames as CFNumber)
+            }
+        }
+    }
+
     private func sessionBegan() {
+        watchRate()
         InputLock.shared.onExit = { [weak self] in
             Log.add("escape held at the Mac: the session ends")
             self?.viewer?.cancel()
@@ -107,6 +145,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// For any reason: End on the phone, a drop, Escape at the Mac, remote desktop off.
     private func sessionEnded() {
+        rateTimer?.invalidate(); rateTimer = nil
         setSound(false)
         if awake != 0 { IOPMAssertionRelease(awake); awake = 0 }
         // The wake lasts some minutes by itself. Released here, the display can sleep at its normal time after a session.
@@ -261,7 +300,11 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         // A frame with no picture says only that nothing changed.
         guard type == .screen, let image = sample.imageBuffer else { return }
-        if encoder == nil { encoder = Self.makeEncoder(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image)) }
+        // A slow path gets fewer frames.
+        let time = sample.presentationTimeStamp.seconds
+        guard wantKey || frameGap == 0 || time - lastFrame >= frameGap || time < lastFrame else { return }
+        lastFrame = time
+        if encoder == nil { encoder = Self.makeEncoder(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image), bitRate: bitRateNow) }
         guard let encoder else { return }
         let properties = wantKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         wantKey = false
@@ -318,12 +361,13 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
             dropping = false
         }
         waiting += 1
+        worstBacklog = max(worstBacklog, waiting)
         viewer.send(content: VideoFrameReader.packet(frame), completion: .contentProcessed { [weak self, weak viewer] _ in
             if let self, self.viewer === viewer { self.waiting -= 1 }
         })
     }
 
-    private static func makeEncoder(width: Int, height: Int) -> VTCompressionSession? {
+    private static func makeEncoder(width: Int, height: Int, bitRate: Int) -> VTCompressionSession? {
         var session: VTCompressionSession?
         // Low-latency rate control gives one frame out for one frame in, with no wait.
         let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
@@ -336,8 +380,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_HEVC_Main_AutoLevel)
-        // shortcut: one bit rate for all paths; slice 08 adapts it to a slow path.
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: 10_000_000 as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: bitRate as CFNumber)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 60 as CFNumber)
         // Key frames are large. They go out only at the start and after a drop.
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 36000 as CFNumber)

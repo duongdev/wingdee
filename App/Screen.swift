@@ -9,6 +9,12 @@ final class ScreenStream: ObservableObject {
     @Published var aspect: CGFloat?
     /// The Mac closed the stream: another phone took the screen, or remote desktop went off.
     @Published var closed = false
+    /// How many milliseconds behind its best the phone shows the frames, the worst of the last second. The clocks of the Mac and the phone differ, so only the change counts.
+    @Published var lag = 0
+    private var best = Double.infinity
+    private var worst = 0.0
+    private var quietSeconds = 0
+    private var lagTimer: Timer?
     let layer = AVSampleBufferDisplayLayer()
     let sound = SoundPlayer()
     private var connection: NWConnection?
@@ -34,12 +40,26 @@ final class ScreenStream: ObservableObject {
             }
         }
         self.connection = connection
+        best = .infinity; worst = 0; quietSeconds = 0
+        lagTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            // A still Mac screen sends no frames. After 3 seconds with none, the old number says nothing.
+            if self.worst > 0 { self.quietSeconds = 0; self.lag = Int(self.worst * 1000) } else { self.quietSeconds += 1; if self.quietSeconds >= 3, self.lag != 0 { self.lag = 0 } }
+            self.worst = 0
+            #if DEBUG
+            // For a test of the slow path with no slow network: defaults write dev.duong.wingdee fakeLag 500
+            let fake = UserDefaults.standard.integer(forKey: "fakeLag")
+            if fake > 0 { self.lag = fake + Int.random(in: 0...9) }
+            #endif
+        }
         connection.start(queue: .main)
         receive(connection)
     }
 
     func stop() {
         connection?.cancel(); connection = nil
+        lagTimer?.invalidate(); lagTimer = nil
+        if lag != 0 { lag = 0 }
         sound.stop()
         reader = VideoFrameReader()
         format = nil
@@ -78,6 +98,10 @@ final class ScreenStream: ObservableObject {
         guard let format, let sample = Self.sample(frame.data, format: format) else { return }
         renderer.enqueue(sample)
         frames += 1
+        let delay = Date().timeIntervalSince1970 - frame.capturedAt
+        best = min(best, delay)
+        // Never 0 for a frame that came, so the timer can tell "on time" from "no frames".
+        worst = max(worst, delay - best, 0.001)
         // The two clocks agree only when both are set by the network, so this is a rough number.
         if frames % 300 == 1 { Log.add("screen delay \(Int((Date().timeIntervalSince1970 - frame.capturedAt) * 1000)) ms") }
     }

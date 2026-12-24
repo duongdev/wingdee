@@ -36,7 +36,7 @@ import Testing
     let hello = Hello(name: "Mac", udpPort: 5000, modules: [.init(id: "a", name: "Skydive", hold: true, usesMic: true, canCancel: true)], canCast: true, casting: false, inputAllowed: true, micReady: true)
     let cases: [Command] = [
         .hello(hello), .mouse(button: .right, down: true), .text("Đà Nẵng"),
-        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .system(.playPause), .magnify(amount: -0.25, phase: 2), .drag(down: true), .scrollPhase(.glideBegan), .smartZoom, .screenSize(width: 1426, height: 952), .unlock(password: "test"), .screenSound(true), .busy,
+        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .system(.playPause), .magnify(amount: -0.25, phase: 2), .drag(down: true), .scrollPhase(.glideBegan), .smartZoom, .screenSize(width: 1426, height: 952), .unlock(password: "test"), .screenSound(true), .screenLag(ms: 120), .busy,
     ]
     for command in cases {
         #expect(try JSONDecoder().decode(Command.self, from: JSONEncoder().encode(command)) == command)
@@ -268,10 +268,50 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     let frame = VideoFrame(key: true, capturedAt: 1, parameterSets: [Data([1]), Data([2]), Data([3])], data: Data([9, 9]))
     let samples = Data([1, 0, 2, 0, 3, 0, 4, 0])
     var reader = VideoFrameReader()
-    let frames = reader.push(SoundPacket.packet(rate: 48000, samples: samples) + VideoFrameReader.packet(frame))
+    let frames = reader.push(SoundPacket.packet(rate: 48000, data: samples) + VideoFrameReader.packet(frame))
     #expect(frames == [frame])
     #expect(reader.sound.map(\.rate) == [48000])
-    #expect(reader.sound.first?.samples == samples)
-    // Half a stereo frame is not sound.
-    #expect(SoundPacket(Data([2, 0, 0, 187, 128, 1, 0])) == nil)
+    #expect(reader.sound.first?.data == samples)
+    #expect(SoundPacket(Data([2, 0, 0, 187, 128])) == nil)
+}
+
+@Test func soundSurvivesTheCodec() throws {
+    let encoder = try #require(SoundEncoder(rate: 48000)), decoder = try #require(SoundDecoder(rate: 48000))
+    var frames = 0, peak: Float = 0, packets = 0, bytes = 0
+    // One second of a 440 Hz tone, in the pieces the audio device gives.
+    for chunk in 0..<94 {
+        for packet in encoder.encode(frames: 512, fill: { left, right in
+            for index in 0..<512 { left[index] = 0.5 * sin(Float(chunk * 512 + index) * 2 * .pi * 440 / 48000); right[index] = left[index] }
+        }) {
+            packets += 1; bytes += packet.count
+            guard let sound = decoder.decode(packet), let left = sound.floatChannelData?[0] else { continue }
+            frames += Int(sound.frameLength)
+            for index in 0..<Int(sound.frameLength) { peak = max(peak, abs(left[index])) }
+        }
+    }
+    #expect(packets > 40)
+    #expect(bytes < 30_000)
+    #expect(frames > 40_000 && frames <= 48_128)
+    #expect(peak > 0.4 && peak < 0.7)
+    #expect(decoder.decode(Data([1, 2, 3])) == nil)
+}
+
+@Test func linkRateGoesDownFastAndUpSlowly() {
+    var rate = LinkRate()
+    // The macro cannot hold a call that changes the value.
+    func report(_ lag: Int?, _ backlog: Int, _ now: Double) -> Bool { rate.report(lag: lag, backlog: backlog, now: now) }
+    #expect(rate.frameRate == 60)
+    #expect(report(400, 0, 0))
+    // Not two steps in two seconds.
+    #expect(!report(400, 0, 1))
+    #expect(report(nil, 4, 2))
+    #expect(rate.bitRate == 2_500_000)
+    for second in 3..<10 { #expect(!report(20, 0, Double(second))) }
+    #expect(report(20, 0, 11))
+    // The step up failed: the next one waits longer.
+    #expect(report(500, 0, 13))
+    for second in 14..<29 { #expect(!report(20, 0, Double(second))) }
+    #expect(report(20, 0, 30))
+    for second in 0..<20 { _ = report(900, 9, 100 + Double(second) * 2) }
+    #expect(rate.bitRate == 1_000_000 && rate.frameRate == 15)
 }
