@@ -1,3 +1,4 @@
+import Carbon
 import CoreGraphics
 import Foundation
 import WingdeeKit
@@ -59,7 +60,35 @@ enum Input {
             .post(tap: .cghidEventTap)
     }
 
+    private static var savedSource: TISInputSource?
+    private static var restoreSource: DispatchWorkItem?
+
+    /// An input method on the Mac (Vietnamese Telex, Pinyin) reads typed text as keys and changes it: "want" becomes "ưant".
+    /// The text from the phone is final already. So while it is typed, the Mac uses its plain keyboard layout, and gets its input method back after.
+    private static func bypassInputMethod() {
+        restoreSource?.cancel()
+        if savedSource == nil,
+           let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+           let kind = TISGetInputSourceProperty(current, kTISPropertyInputSourceType),
+           Unmanaged<CFString>.fromOpaque(kind).takeUnretainedValue() != kTISTypeKeyboardLayout,
+           let plain = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() {
+            savedSource = current
+            TISSelectInputSource(plain)
+            // The front app needs a moment to see the change. Waiting here keeps text and keys in order.
+            usleep(60_000)
+        }
+        guard savedSource != nil else { return }
+        // Not after each letter: a phrase or fast typing is one change there and one change back.
+        let work = DispatchWorkItem {
+            if let source = savedSource { TISSelectInputSource(source) }
+            savedSource = nil
+        }
+        restoreSource = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
     static func type(_ text: String) {
+        bypassInputMethod()
         // One event carries at most 20 UTF-16 units. Cut between characters, never inside an emoji.
         var chunks: [[UniChar]] = [[]]
         for character in text {

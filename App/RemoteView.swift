@@ -63,8 +63,9 @@ struct RemoteView: View {
                         // Everything the thumb must reach is in the lower part. The top is only for reading.
                         VStack(spacing: 8) {
                             Spacer(minLength: 0)
-                            quickKeys
+                            // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
+                            quickKeys
                         }
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
