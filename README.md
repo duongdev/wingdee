@@ -7,11 +7,13 @@
 <p align="center">Control a Mac from the sofa with an iPhone: trackpad, air pointer, keyboard and voice.</p>
 
 <p align="center">
-  <img src="docs/images/remote.png" width="270" alt="The remote on a folded iPhone Duo: quick keys, trackpad, scroll strip, talk and point buttons">
-  <img src="docs/images/keyboard.png" width="270" alt="The keyboard panel with arrow and modifier keys">
+  <img src="docs/images/remote.png" width="200" alt="The remote on a folded iPhone Duo: quick keys, trackpad, scroll strip with the talk button and two keys, and the point button">
+  <img src="docs/images/keyboard.png" width="200" alt="The keyboard view with arrow and modifier keys">
+  <img src="docs/images/edit.png" width="200" alt="The edit mode: buttons with remove badges, places to add a button or a new line, and the trackpad resize handle">
+  <img src="docs/images/settings.png" width="200" alt="The settings: controls height and the lists of buttons for each place">
 </p>
 <p align="center">
-  <img src="docs/images/unfolded.png" width="548" alt="The remote on an unfolded iPhone Duo: keys on the left, trackpad on the right">
+  <img src="docs/images/unfolded.png" width="548" alt="The remote on an unfolded iPhone Duo: keyboard view on the left, trackpad on the right">
 </p>
 
 Wingdee is for a Mac that is too far away to touch, for example a MacBook that shows its screen on a TV. It has two parts: an iPhone app, and a small menu bar app on the Mac (the helper). They talk directly on your Wi-Fi. There is no account and no server.
@@ -66,6 +68,10 @@ Open `Wingdee.xcodeproj`. Run the `WingdeeHelper` scheme on the Mac and the `Win
 
 The helper opens a setup guide at first start. It has five steps, and it updates as you go.
 
+<p align="center">
+  <img src="docs/images/helper-setup.png" width="420" alt="The setup guide of the Mac helper with its five steps">
+</p>
+
 1. **Accessibility.** Allow Wingdee Helper in System Settings > Privacy & Security > Accessibility. The helper needs this to move the cursor and press keys.
 2. **Local Network.** Allow it on the Mac and on the iPhone when the system asks.
 3. **Pair.** Open the iPhone app and scan the QR code that the helper shows. Check that both devices show the same six-character code.
@@ -97,6 +103,10 @@ touches, motion, text, microphone            CGEvent: cursor, clicks, scroll, ke
 ### Voice modules
 
 A module has three actions: on start, on stop, and cancel. Each action is empty, a URL (`spokenly://start`), or a key sequence (`ctrl+space`, `esc esc`). A module can be "hold to talk" or "tap to start and stop", and it can use the phone microphone or not. Edit modules in the helper Settings. The phone gets the list from the helper.
+
+<p align="center">
+  <img src="docs/images/helper-settings.png" width="420" alt="The helper Settings: status, the Skydive and Spokenly voice modules, and the Apple TV for the Cast button">
+</p>
 
 ## Security
 
