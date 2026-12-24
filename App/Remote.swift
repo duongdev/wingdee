@@ -1,0 +1,133 @@
+import Network
+import SwiftUI
+import WingdeeKit
+
+/// The link to the Mac: discovery, both channels, reconnect, and the send helpers.
+final class Remote: ObservableObject {
+    @Published var link: PairingLink?
+    @Published var hello: Hello?
+    @Published var connected = false
+    @Published var latencyMs: Int?
+
+    private var browser: NWBrowser?
+    private var commands: CommandChannel?
+    private var datagrams: DatagramChannel?
+    private var pingTimer: Timer?
+    private var pings: [UInt32: Date] = [:]
+    private var nextPing: UInt32 = 0
+    private var active = false
+    private var remainder = CGPoint.zero
+    private var scrollRemainder = CGPoint.zero
+
+    init() {
+        link = Keychain.load("phone-link").flatMap { String(data: $0, encoding: .utf8) }.flatMap(PairingLink.init)
+    }
+
+    func pair(_ link: PairingLink) {
+        Keychain.save(Data(link.url.absoluteString.utf8), account: "phone-link")
+        self.link = link
+        resume()
+    }
+
+    func forget() {
+        Keychain.save(nil, account: "phone-link")
+        link = nil
+        suspend()
+    }
+
+    /// Call when the app is on screen.
+    func resume() {
+        active = true
+        guard let link, !connected, browser == nil else { return }
+        let browser = NWBrowser(for: .bonjour(type: wingdeeService, domain: nil), using: .tcp)
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            guard let self, self.commands == nil else { return }
+            let named = results.first { if case let .service(name, _, _, _) = $0.endpoint { name == link.name } else { false } }
+            if let result = named ?? results.first { self.connect(to: result.endpoint, key: link.key) }
+        }
+        browser.start(queue: .main)
+        self.browser = browser
+    }
+
+    /// Call when the app leaves the screen.
+    func suspend() {
+        active = false
+        teardown()
+    }
+
+    private func teardown() {
+        browser?.cancel(); browser = nil
+        pingTimer?.invalidate(); pingTimer = nil
+        let old = commands
+        commands = nil
+        old?.close()
+        datagrams?.connection.cancel(); datagrams = nil
+        connected = false
+        hello = nil
+        latencyMs = nil
+        pings = [:]
+    }
+
+    private func connect(to endpoint: NWEndpoint, key: Data) {
+        let channel = CommandChannel(NWConnection(to: endpoint, using: Secure.parameters(key: key, udp: false)))
+        channel.onCommand = { [weak self, weak channel] command in
+            guard let self, let channel, case let .hello(hello) = command else { return }
+            self.hello = hello
+            self.connected = true
+            if self.datagrams == nil { self.openDatagrams(for: channel.connection, port: hello.udpPort, key: key) }
+        }
+        channel.onClose = { [weak self, weak channel] in
+            guard let self, self.commands === channel else { return }
+            self.teardown()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self.active { self.resume() } }
+        }
+        commands = channel
+        channel.start()
+    }
+
+    private func openDatagrams(for tcp: NWConnection, port: UInt16, key: Data) {
+        guard case let .hostPort(host, _) = tcp.currentPath?.remoteEndpoint, let port = NWEndpoint.Port(rawValue: port) else { return }
+        let channel = DatagramChannel(NWConnection(host: host, port: port, using: Secure.parameters(key: key, udp: true)))
+        channel.onDatagram = { [weak self] datagram in
+            guard let self, case let .pong(id) = datagram, let sent = self.pings.removeValue(forKey: id) else { return }
+            self.latencyMs = Int((Date().timeIntervalSince(sent) * 1000).rounded())
+        }
+        channel.start()
+        datagrams = channel
+        pingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.nextPing &+= 1
+            self.pings = self.pings.filter { Date().timeIntervalSince($0.value) < 5 }
+            self.pings[self.nextPing] = Date()
+            self.datagrams?.send(.ping(self.nextPing))
+        }
+    }
+
+    // MARK: Send
+
+    func send(_ command: Command) { commands?.send(command) }
+
+    /// Keeps the fraction that does not fit in a whole pixel, so slow motion is not lost.
+    func move(dx: Double, dy: Double) {
+        remainder.x += dx; remainder.y += dy
+        let x = remainder.x.rounded(.towardZero), y = remainder.y.rounded(.towardZero)
+        guard x != 0 || y != 0 else { return }
+        remainder.x -= x; remainder.y -= y
+        datagrams?.send(.move(dx: Int16(clamping: Int(x)), dy: Int16(clamping: Int(y))))
+    }
+
+    func scroll(dx: Double, dy: Double) {
+        scrollRemainder.x += dx; scrollRemainder.y += dy
+        let x = scrollRemainder.x.rounded(.towardZero), y = scrollRemainder.y.rounded(.towardZero)
+        guard x != 0 || y != 0 else { return }
+        scrollRemainder.x -= x; scrollRemainder.y -= y
+        datagrams?.send(.scroll(dx: Int16(clamping: Int(x)), dy: Int16(clamping: Int(y))))
+    }
+
+    func click(_ button: MouseButton) {
+        send(.mouse(button: button, down: true))
+        send(.mouse(button: button, down: false))
+    }
+
+    func audio(_ pcm: Data) { datagrams?.send(.audio(pcm)) }
+}
