@@ -44,6 +44,9 @@ struct RemoteView: View {
     @Namespace private var padSpace
     @AppStorage("screen") private var screenOn = false
     @StateObject private var screen = ScreenStream()
+    /// The Mac screen covers the remote, with a trackpad and a few actions.
+    @State private var screenSession = false
+    @State private var sessionKeys = false
     /// The reach value when a drag on the resize handle started.
     @State private var reachStart: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -92,14 +95,7 @@ struct RemoteView: View {
                         if !compact && !wide { KeyboardPanel(remote: remote, layout: layout, editing: editing, autofocus: false) }
                         // Everything the thumb must reach is in the lower part. The top is only for reading.
                         VStack(spacing: 8) {
-                            if screen.running {
-                                ScreenView(stream: screen)
-                                    .aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            } else {
-                                Spacer(minLength: 0)
-                            }
+                            Spacer(minLength: 0)
                             // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
                             if editing || !shown(layout[.quick], keyboard: compact).isEmpty { padRow(.quick, height: 44, keyboard: compact) }
@@ -143,7 +139,8 @@ struct RemoteView: View {
                 }
             }
         }
-        .onChange(of: "\(screenOn) \(remote.hello?.screenPort ?? 0) \(remote.connected)", initial: true) { watchScreen() }
+        .overlay { if screenSession { sessionView.transition(.opacity) } }
+        .onChange(of: "\(screenSession) \(screenOn) \(remote.hello?.screenPort ?? 0) \(remote.connected)", initial: true) { watchScreen() }
         // Above the full screen trackpad: the countdown must always show.
         .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }
         .sheet(isPresented: $showSettings) {
@@ -182,8 +179,78 @@ struct RemoteView: View {
 
     /// The picture runs while the feature is on and the Mac offers it.
     private func watchScreen() {
-        guard screenOn, remote.connected, let port = remote.hello?.screenPort, let host = remote.host, let key = remote.link?.key else { screen.stop(); return }
+        guard screenSession, screenOn, remote.connected, let port = remote.hello?.screenPort, let host = remote.host, let key = remote.link?.key else {
+            screen.stop()
+            // The Mac went away or turned the picture off: back to the remote.
+            if screenSession { screenSession = false; sessionKeys = false }
+            return
+        }
         if !screen.running { screen.start(host: host, port: port, key: key) }
+    }
+
+    private var sessionView: some View {
+        GeometryReader { geo in
+            let landscape = geo.size.width > geo.size.height
+            let picture = ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black)
+                if screen.aspect == nil {
+                    VStack(spacing: 10) { ProgressView(); Text("Waiting for the Mac screen").font(.footnote).foregroundStyle(Theme.muted) }
+                }
+                ScreenView(stream: screen).aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            let keys = KeyboardPanel(remote: remote, layout: layout, editing: false, autofocus: true) { sessionKeys = false }
+            let actions = Group {
+                sessionAction("End", "xmark", tint: Theme.talk) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { screenSession = false; sessionKeys = false } }
+                sessionAction("Keys", "keyboard", on: sessionKeys) { sessionKeys.toggle() }
+                sessionAction("Right", "cursorarrow.click.2") { remote.click(.right) }
+            }
+            Group {
+                if landscape {
+                    // The picture is the trackpad: all of the screen is for the Mac.
+                    HStack(spacing: 8) {
+                        ZStack(alignment: .top) {
+                            picture
+                            Trackpad(remote: remote).accessibilityLabel("Trackpad")
+                            if sessionKeys { keys.padding(8).background(Theme.ground.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                        }
+                        VStack(spacing: 8) { actions; Spacer(minLength: 0) }.frame(width: 64)
+                    }
+                } else {
+                    VStack(spacing: 8) {
+                        picture.aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
+                        if sessionKeys {
+                            keys.frame(maxHeight: .infinity, alignment: .top)
+                        } else {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.surface)
+                                RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.line)
+                                Text("Trackpad").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.8)).accessibilityHidden(true)
+                                Trackpad(remote: remote).accessibilityLabel("Trackpad")
+                            }
+                        }
+                        HStack(spacing: 8) { actions }
+                    }
+                }
+            }
+            .padding(8)
+        }
+        .background(Theme.ground.ignoresSafeArea())
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func sessionAction(_ title: String, _ symbol: String, tint: Color? = nil, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { action(); Haptic.tap() } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.body.weight(.semibold))
+                Text(title).font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(tint == nil ? Theme.text : Theme.onTalk)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(tint ?? (on ? Theme.raised : Theme.surface), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(on ? Theme.text.opacity(0.4) : Theme.line))
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {
@@ -203,12 +270,25 @@ struct RemoteView: View {
                         ForEach(modules) { Text($0.name).tag($0.id) }
                     }
                 } label: {
-                    Label(module.name, systemImage: "mic.fill").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 14).frame(height: 44)
-                        .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                    // Only the symbol: the talk button shows the name of the module.
+                    Image(systemName: "mic.fill").frame(width: 44, height: 44)
+                        .background(Theme.surface, in: Circle()).overlay(Circle().stroke(Theme.line))
                 }
                 .disabled(talking)
                 .accessibilityLabel("Voice module, \(module.name)")
+            }
+            if screenOn {
+                Button {
+                    // With remote desktop off on the Mac, the status line says what to turn on.
+                    if remote.hello?.screenPort != nil { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { screenSession = true } }
+                    Haptic.firm()
+                } label: {
+                    Image(systemName: "display").frame(width: 44, height: 44)
+                        .foregroundStyle(remote.hello?.screenPort == nil ? Theme.muted : Theme.onPoint)
+                        .background(remote.hello?.screenPort == nil ? Theme.surface : Theme.point, in: Circle())
+                        .overlay(Circle().stroke(Theme.line))
+                }
+                .accessibilityLabel("Mac screen")
             }
             if remote.hello?.canCast == true {
                 let on = remote.hello?.casting == true

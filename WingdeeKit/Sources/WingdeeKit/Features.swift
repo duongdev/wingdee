@@ -38,7 +38,7 @@ public enum Features {
 
     public static let screen = Feature(
         id: "screen", name: "Mac screen",
-        about: "Shows the screen of the Mac above the trackpad. On the Mac, turn on Allow remote desktop in the Wingdee Helper settings.", standard: false)
+        about: "A button at the top opens the screen of the Mac, with a trackpad to control it. On the Mac, turn on Allow remote desktop in the Wingdee Helper settings.", standard: false)
 
     public static let all = [voice, airPointer, raiseToTalk, pushToSend, trackpadGestures, screen]
 
