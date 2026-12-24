@@ -108,7 +108,7 @@ private struct ModuleRow: View {
     }
 }
 
-private struct PairingSheet: View {
+struct PairingSheet: View {
     @EnvironmentObject var server: Server
     @Environment(\.dismiss) private var dismiss
 

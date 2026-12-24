@@ -46,7 +46,6 @@ final class Server: ObservableObject {
         castTarget = UserDefaults.standard.string(forKey: "castTarget") ?? ""
         mic.recoverInput()
         start()
-        if !accessibility { requestAccessibility() }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
             // The permission has no change notification.

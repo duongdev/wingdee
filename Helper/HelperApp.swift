@@ -18,10 +18,19 @@ struct HelperApp: App {
         MenuBarExtra("Wingdee", systemImage: server.phoneConnected ? "dot.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash") {
             MenuContent().environmentObject(server)
         }
+        Window("Set up Wingdee Helper", id: "setup") {
+            SetupGuide().environmentObject(server)
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        // Shows by itself on the first start, and on each start until Accessibility is allowed.
+        .defaultLaunchBehavior(server.accessibility && UserDefaults.standard.bool(forKey: "setupSeen") ? .suppressed : .presented)
         Window("Wingdee Helper", id: "settings") {
             SettingsView().environmentObject(server)
         }
         .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -34,6 +43,10 @@ private struct MenuContent: View {
         Divider()
         Button("Settings…") {
             openWindow(id: "settings")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("Setup guide…") {
+            openWindow(id: "setup")
             NSApp.activate(ignoringOtherApps: true)
         }
         Button("Quit Wingdee Helper") { NSApp.terminate(nil) }
