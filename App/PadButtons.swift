@@ -8,6 +8,8 @@ struct PadButton: Identifiable {
     let name: String
     var code: UInt16 = 0
     var modifiers: Modifiers = []
+    /// Keyboard view only: a modifier that stays on for the next key.
+    var latch: Modifiers?
 
     /// Not a key: the talk button. When it is in a place, it leaves the bottom row.
     static let talk = PadButton(id: "talk", cap: "Talk", name: "Talk button")
@@ -40,6 +42,20 @@ struct PadButton: Identifiable {
     ]
 }
 
+extension PadButton {
+    static let closeKeys = PadButton(id: "k:close", cap: "Close", name: "Close keyboard")
+    /// The buttons of the keyboard view: the keys, with ids of their own so the remote can have the same key, plus what only this view has.
+    static let keys: [PadButton] = all.filter { $0.code != 0 || $0.id == "selectAll" }.map {
+        PadButton(id: "k:" + $0.id, cap: $0.cap, name: $0.name, code: $0.code, modifiers: $0.modifiers)
+    } + [
+        PadButton(id: "k:cmd", cap: "⌘", name: "Command", latch: .command),
+        PadButton(id: "k:ctrl", cap: "⌃", name: "Control", latch: .control),
+        PadButton(id: "k:opt", cap: "⌥", name: "Option", latch: .option),
+        PadButton(id: "k:shift", cap: "⇧", name: "Shift", latch: .shift),
+        closeKeys,
+    ]
+}
+
 /// A button in a place. Wide: two units in a row, taller next to the scroll strip.
 struct PadEntry: Identifiable {
     let button: PadButton
@@ -66,7 +82,7 @@ final class PadLayout: ObservableObject {
             // "space+" is the wide form of "space". "/space" starts a new line.
             places[place] = stored.split(separator: ",").compactMap { part in
                 let id = String(part.drop { $0 == "/" }.prefix { $0 != "+" })
-                guard let button = PadButton.all.first(where: { $0.id == id }), seen.insert(id).inserted else { return nil }
+                guard let button = place.catalogue.first(where: { $0.id == id }), seen.insert(id).inserted else { return nil }
                 return PadEntry(button: button, wide: part.hasSuffix("+"), newLine: part.hasPrefix("/"))
             }
         }
@@ -74,7 +90,7 @@ final class PadLayout: ObservableObject {
 
     subscript(place: PadPlace) -> [PadEntry] { places[place] ?? [] }
     func contains(_ id: String) -> Bool { places.values.contains { $0.contains { $0.id == id } } }
-    func unused(in place: PadPlace) -> [PadButton] { PadButton.all.filter { button in !self[place].contains { $0.id == button.id } } }
+    func unused(in place: PadPlace) -> [PadButton] { place.catalogue.filter { button in !self[place].contains { $0.id == button.id } } }
 
     /// The lines of a place, as the user set them.
     func lines(_ place: PadPlace) -> [[PadEntry]] {
@@ -99,8 +115,9 @@ final class PadLayout: ObservableObject {
             if !fresh, after == nil { return }
         }
         let all = places.values.flatMap { $0 }
-        var moved = ids.compactMap { id in all.first { $0.id == id } ?? PadButton.all.first { $0.id == id }.map { PadEntry(button: $0) } }
-        guard !moved.isEmpty else { return }
+        var moved = ids.compactMap { id in all.first { $0.id == id } ?? place.catalogue.first { $0.id == id }.map { PadEntry(button: $0) } }
+        // The remote and the keyboard view have their own buttons: a drag from one to the other does nothing.
+        guard !moved.isEmpty, moved.allSatisfy({ entry in place.catalogue.contains { $0.id == entry.id } }) else { return }
         for index in moved.indices { moved[index].newLine = false }
         for key in PadPlace.allCases {
             // When the first button of a line leaves, the next one starts the line.
@@ -145,9 +162,9 @@ final class PadLayout: ObservableObject {
     }
 }
 
-/// The three places. The keys are the names in UserDefaults.
+/// The places. The keys are the names in UserDefaults.
 enum PadPlace: String, CaseIterable, Identifiable, Hashable {
-    case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom"
+    case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom", keys = "buttonsKeys"
 
     var id: String { rawValue }
     var title: String {
@@ -156,15 +173,19 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         case .below: "Below the trackpad"
         case .stripTop: "Above the scroll strip"
         case .stripBottom: "Below the scroll strip"
+        case .keys: "Keyboard view"
         }
     }
     var standard: String {
         switch self {
         case .quick: "space,delete,shiftReturn,return"
         case .below: "stopVoice,keyboard,rightClick"
+        case .keys: "k:esc,k:tab,k:up,k:delete,k:return,/k:cmd,k:left,k:down,k:right,k:space,/k:ctrl,k:opt,k:shift,k:close"
         default: ""
         }
     }
+    var catalogue: [PadButton] { self == .keys ? PadButton.keys : PadButton.all }
+    var hasLines: Bool { self == .quick || self == .below || self == .keys }
 }
 
 /// Settings page for one place: reorder, remove, add. The same as edit mode on the remote, as lists.
@@ -189,7 +210,7 @@ struct PadPlaceEditor: View {
             } header: {
                 Text("Shown, in this order")
             } footer: {
-                Text("The switch makes a button wide. " + (place == .quick || place == .below ? "From left to right. The last one is nearest the right thumb." : "From top to bottom. Each button makes the scroll strip shorter."))
+                Text("The switch makes a button wide. " + (place.hasLines ? "From left to right. The last one is nearest the right thumb." : "From top to bottom. Each button makes the scroll strip shorter."))
             }
             Section {
                 ForEach(layout.unused(in: place)) { button in
@@ -288,5 +309,124 @@ struct PadReorder: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The lines of a place: the real buttons in normal use, tiles that can be dragged in edit mode.
+struct PadLines<Live: View>: View {
+    @ObservedObject var layout: PadLayout
+    let place: PadPlace
+    let height: CGFloat
+    let editing: Bool
+    /// The buttons of a line that have something to show now. Not used in edit mode.
+    var shown: ([PadEntry]) -> [PadEntry] = { $0 }
+    @ViewBuilder let live: (PadEntry) -> Live
+
+    var body: some View {
+        let lines = layout.lines(place)
+        VStack(spacing: 8) {
+            ForEach(Array(lines.indices), id: \.self) { line in
+                let shown = editing ? lines[line] : shown(lines[line])
+                if !shown.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        // A line with too many buttons still goes to a second line: a button is not made too small.
+                        WeightedRow(weights: shown.map { $0.wide ? 2 : 1 }) {
+                            if editing {
+                                ForEach(shown) { PadEditTile(entry: $0, layout: layout).frame(height: height) }
+                                    .reorderable(collectionID: PadSpot(place: place, line: line))
+                            } else {
+                                ForEach(shown) { live($0).frame(height: height) }
+                            }
+                        }
+                        if editing { PadAddMenu(layout: layout, place: place, line: line, buttons: layout.unused(in: place)).frame(width: 44, height: height) }
+                    }
+                }
+            }
+            // Any button, also one of this place: this is how a button gets a line of its own.
+            if editing { PadAddMenu(layout: layout, place: place, line: lines.count, buttons: place.catalogue, title: "New line").frame(height: 32) }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The look of a button on the remote.
+struct PadCap: View {
+    let title: String
+    var caption: String?
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if let caption { Text(caption).font(.caption2.weight(.medium)).foregroundStyle(Theme.muted).lineLimit(1) }
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(Theme.text)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+    }
+}
+
+/// A button in edit mode. Not the real button: a tap here changes the size, and it must not press a key on the Mac.
+struct PadEditTile: View {
+    let entry: PadEntry
+    let layout: PadLayout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        PadCap(title: entry.button.cap)
+            // Room for the remove badge inside the tile: a drag lifts only what is inside, and cut a badge that hung out.
+            .padding([.top, .leading], 8)
+            .overlay(alignment: .topLeading) {
+                Button { layout.remove(entry.id); Haptic.tick() } label: {
+                    Image(systemName: "minus.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .red)
+                        .frame(width: 32, height: 32)
+                }
+                .offset(x: -5, y: -5)
+                .accessibilityLabel("Remove \(entry.button.name)")
+            }
+            .onTapGesture { layout.toggleWide(entry.id); Haptic.tick() }
+            .modifier(Wiggle(on: !reduceMotion))
+            .accessibilityLabel(entry.button.name)
+            .accessibilityHint("Tap to make it \(entry.wide ? "normal" : "wide")")
+    }
+}
+
+/// The dashed "+" of edit mode: a menu of the buttons to put in a place.
+struct PadAddMenu: View {
+    let layout: PadLayout
+    let place: PadPlace
+    var line: Int?
+    let buttons: [PadButton]
+    var title: String?
+
+    var body: some View {
+        Menu {
+            ForEach(buttons) { button in
+                Button("\(button.cap)  \(button.name)") { layout.move([button.id], to: place, line: line); Haptic.tick() }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus").font(.subheadline.weight(.bold))
+                if let title { Text(title).font(.caption.weight(.semibold)) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(Theme.ok)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.ok, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
+        }
+        .accessibilityLabel(title.map { "\($0), \(place.title)" } ?? "Add a button, \(place.title)")
+    }
+}
+
+/// The small rocking of home screen icons in edit mode.
+struct Wiggle: ViewModifier {
+    let on: Bool
+    @State private var tilted = false
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(on ? (tilted ? 1.2 : -1.2) : 0))
+            .animation(on ? .easeInOut(duration: 0.14).repeatForever(autoreverses: true) : nil, value: tilted)
+            .onAppear { tilted = true }
     }
 }

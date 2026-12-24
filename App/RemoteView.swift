@@ -49,12 +49,12 @@ struct RemoteView: View {
             HStack(spacing: 12) {
                 if wide {
                     // Duo open: the right side stays the same as closed. The left side has the keys.
-                    KeyboardPanel(remote: remote, autofocus: false)
+                    KeyboardPanel(remote: remote, layout: layout, editing: editing, autofocus: false)
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
                 VStack(spacing: 12) {
-                    if editing { editBar } else { header }
-                    if showKeys && compact && !editing {
+                    if editing { editBar(compact: compact) } else { header }
+                    if showKeys && compact {
                         // The talk button is hidden here. A locked microphone must stay visible and stoppable.
                         if talking {
                             HStack {
@@ -66,10 +66,10 @@ struct RemoteView: View {
                             }
                         }
                         // The system keyboard covers the lower half, so the keys go to the top.
-                        KeyboardPanel(remote: remote, autofocus: true) { showKeys = false }
+                        KeyboardPanel(remote: remote, layout: layout, editing: editing, autofocus: true) { showKeys = false }
                             .frame(maxHeight: .infinity, alignment: .top)
                     } else {
-                        if !compact && !wide { KeyboardPanel(remote: remote, autofocus: false) }
+                        if !compact && !wide { KeyboardPanel(remote: remote, layout: layout, editing: editing, autofocus: false) }
                         // Everything the thumb must reach is in the lower part. The top is only for reading.
                         VStack(spacing: 8) {
                             Spacer(minLength: 0)
@@ -235,13 +235,22 @@ struct RemoteView: View {
     }
 
     /// Shown in place of the header in edit mode.
-    private var editBar: some View {
-        HStack {
+    private func editBar(compact: Bool) -> some View {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Edit buttons").font(.subheadline.weight(.semibold))
-                Text("Hold and drag to move, also to another line. Tap for wide.").font(.caption).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
+                Text("Hold and drag to move, also to another line. Tap for wide.").font(.caption).foregroundStyle(Theme.muted).lineLimit(2).minimumScaleFactor(0.7)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
+            // Folded, the keyboard view is a screen of its own.
+            if compact {
+                Button { showKeys.toggle(); Haptic.tap() } label: {
+                    Text(showKeys ? "Remote" : "Keyboard").font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 44)
+                        .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showKeys ? "Edit the remote" : "Edit the keyboard view")
+            }
             Button { editing = false; Haptic.success() } label: {
                 Text("Done").font(.subheadline.weight(.bold)).padding(.horizontal, 18).frame(height: 44)
                     .foregroundStyle(Theme.ground).background(Theme.text, in: Capsule())
@@ -252,34 +261,17 @@ struct RemoteView: View {
 
     /// A row of the buttons the user selected, above or below the trackpad. The last one is nearest the thumb.
     private func padRow(_ place: PadPlace, height: CGFloat, keyboard: Bool) -> some View {
-        let lines = layout.lines(place)
-        return VStack(spacing: 8) {
-            ForEach(Array(lines.indices), id: \.self) { line in
-                let shown = shown(lines[line], keyboard: keyboard)
-                if !shown.isEmpty {
-                    HStack(alignment: .top, spacing: 8) {
-                        // A line with too many buttons still goes to a second line: a button is not made too small.
-                        WeightedRow(weights: shown.map { $0.wide ? 2 : 1 }) {
-                            entries(PadSpot(place: place, line: line), shown) { tile($0, keyboard: keyboard).frame(height: height) }
-                        }
-                        if editing { addMenu(place, line: line, buttons: layout.unused(in: place)).frame(width: 44, height: height) }
-                    }
-                }
-            }
-            // Any button, also one of this place: this is how a button gets a line of its own.
-            if editing { addMenu(place, line: lines.count, buttons: PadButton.all, title: "New line").frame(height: 32) }
-        }
-        .buttonStyle(.plain)
+        PadLines(layout: layout, place: place, height: height, editing: editing, shown: { shown($0, keyboard: keyboard) }) { padButton($0.button, keyboard: keyboard) }
     }
 
     /// The scroll strip with the buttons the user put above and below it.
     private var stripColumn: some View {
         VStack(spacing: 8) {
-            if editing { addMenu(.stripTop, buttons: layout.unused(in: .stripTop)).frame(height: 36) }
+            if editing { PadAddMenu(layout: layout, place: .stripTop, buttons: layout.unused(in: .stripTop)).frame(height: 36) }
             stripStack(.stripTop)
             ScrollStrip(remote: remote).disabled(editing).opacity(editing ? 0.35 : 1)
             stripStack(.stripBottom)
-            if editing { addMenu(.stripBottom, buttons: layout.unused(in: .stripBottom)).frame(height: 36) }
+            if editing { PadAddMenu(layout: layout, place: .stripBottom, buttons: layout.unused(in: .stripBottom)).frame(height: 36) }
         }
         .buttonStyle(.plain)
     }
@@ -320,45 +312,7 @@ struct RemoteView: View {
     }
 
     @ViewBuilder private func tile(_ entry: PadEntry, keyboard: Bool) -> some View {
-        if editing {
-            // Not the real button: a tap here changes the size, and it must not press a key on the Mac.
-            Group {
-                if entry.id == PadButton.talk.id { padLabel("Talk") } else { padLabel(entry.button.cap) }
-            }
-            // Room for the remove badge inside the tile: a drag lifts only what is inside, and cut a badge that hung out.
-            .padding([.top, .leading], 8)
-            .overlay(alignment: .topLeading) {
-                Button { layout.remove(entry.id); Haptic.tick() } label: {
-                    Image(systemName: "minus.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .red)
-                        .frame(width: 32, height: 32)
-                }
-                .offset(x: -5, y: -5)
-                .accessibilityLabel("Remove \(entry.button.name)")
-            }
-            .onTapGesture { layout.toggleWide(entry.id); Haptic.tick() }
-            .modifier(Wiggle(on: !reduceMotion))
-            .accessibilityLabel(entry.button.name)
-            .accessibilityHint("Tap to make it \(entry.wide ? "normal" : "wide")")
-        } else {
-            padButton(entry.button, keyboard: keyboard)
-        }
-    }
-
-    private func addMenu(_ place: PadPlace, line: Int? = nil, buttons: [PadButton], title: String? = nil) -> some View {
-        Menu {
-            ForEach(buttons) { button in
-                Button("\(button.cap)  \(button.name)") { layout.move([button.id], to: place, line: line); Haptic.tick() }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "plus").font(.subheadline.weight(.bold))
-                if let title { Text(title).font(.caption.weight(.semibold)) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(Theme.ok)
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.ok, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
-        }
-        .accessibilityLabel(title.map { "\($0), \(place.title)" } ?? "Add a button, \(place.title)")
+        if editing { PadEditTile(entry: entry, layout: layout) } else { padButton(entry.button, keyboard: keyboard) }
     }
 
     /// `keyboard` is false where the keys are on screen already: then the Keyboard button is not shown.
@@ -381,17 +335,7 @@ struct RemoteView: View {
         }
     }
 
-    private func padLabel(_ title: String, caption: String? = nil) -> some View {
-        VStack(spacing: 2) {
-            if let caption { Text(caption).font(.caption2.weight(.medium)).foregroundStyle(Theme.muted).lineLimit(1) }
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-        }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(Theme.text)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
-    }
+    private func padLabel(_ title: String, caption: String? = nil) -> some View { PadCap(title: title, caption: caption) }
 
     private func talkButton(_ module: VoiceModuleInfo, icon: String? = nil) -> some View {
         HoldButton(
@@ -517,19 +461,6 @@ struct RemoteView: View {
         notice = text
         Haptic.error()
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if notice == text { notice = nil } }
-    }
-}
-
-/// The small rocking of home screen icons in edit mode.
-private struct Wiggle: ViewModifier {
-    let on: Bool
-    @State private var tilted = false
-
-    func body(content: Content) -> some View {
-        content
-            .rotationEffect(.degrees(on ? (tilted ? 1.2 : -1.2) : 0))
-            .animation(on ? .easeInOut(duration: 0.14).repeatForever(autoreverses: true) : nil, value: tilted)
-            .onAppear { tilted = true }
     }
 }
 
