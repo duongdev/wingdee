@@ -15,6 +15,7 @@ struct SettingsSheet: View {
     @AppStorage("reach") private var reach = 0.74
     @AppStorage("dictationLanguage") private var language = ""
     @AppStorage("keepAwake") private var keepAwake = true
+    @AppStorage("raiseToTalk") private var raiseToTalk = false
 
     var body: some View {
         NavigationStack {
@@ -40,6 +41,11 @@ struct SettingsSheet: View {
                     Toggle("Keep screen on", isOn: $keepAwake)
                 } footer: {
                     Text("The iPhone does not lock by itself while Wingdee is open.")
+                }
+                Section {
+                    Toggle("Raise to talk", isOn: $raiseToTalk)
+                } footer: {
+                    Text("Bring the top of the iPhone to your mouth to talk, and move it away to stop. The screen is off while it is near. It stops by itself after 10 seconds with no voice.")
                 }
                 Section("Trackpad and scroll") {
                     LabeledContent("Speed") { Slider(value: $trackpadSpeed, in: 0.5...4) }

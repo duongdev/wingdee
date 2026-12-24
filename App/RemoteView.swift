@@ -22,6 +22,9 @@ struct RemoteView: View {
     @AppStorage("reach") private var reach = 0.74
     @AppStorage("voiceModule") private var moduleID = ""
     @AppStorage("keepAwake") private var keepAwake = true
+    @AppStorage("raiseToTalk") private var raiseToTalk = false
+    /// The proximity sensor started the talk that runs now.
+    @State private var raised = false
     @StateObject private var layout = PadLayout()
     @State private var editing = false
     /// The reach value when a drag on the resize handle started.
@@ -117,7 +120,17 @@ struct RemoteView: View {
             if phase != .active { stopPointing(click: false); endTalk(); skipRelease = false }
         }
         .onChange(of: keepAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-        .onDisappear { pointer.stop(); mic.stop(); dictation.stop(); UIApplication.shared.isIdleTimerDisabled = false }
+        // Only while the remote is in use: the sensor turns the screen off when something is near it.
+        .onChange(of: raiseToTalk && phase == .active && !editing, initial: true) { _, on in UIDevice.current.isProximityMonitoringEnabled = on }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.proximityStateDidChangeNotification)) { _ in
+            if UIDevice.current.proximityState { raise() } else if raised { raised = false; endTalk(); Haptic.tick() }
+        }
+        .onChange(of: talking) { _, talking in if !talking { raised = false } }
+        .onDisappear {
+            pointer.stop(); mic.stop(); dictation.stop()
+            UIApplication.shared.isIdleTimerDisabled = false
+            UIDevice.current.isProximityMonitoringEnabled = false
+        }
     }
 
     // MARK: Parts
@@ -467,6 +480,27 @@ struct RemoteView: View {
                 endTalk()
                 show("Allow the microphone for Wingdee in iPhone Settings")
             })
+        }
+    }
+
+    /// The phone came near the face. Talk starts if it stays there, and stops when it leaves.
+    private func raise() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            // 0.3 s: a hand that passes over the sensor is not a raise.
+            guard UIDevice.current.proximityState, !talking, let module else { return }
+            beginTalk(module)
+            guard talking else { return }
+            raised = true
+            Haptic.firm()
+            Task { @MainActor in
+                // A phone in a pocket or face down also covers the sensor. No voice for 10 s: stop.
+                var quiet = 0
+                while raised, quiet < 20 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    quiet = MicLevel.shared.target > 0.3 ? 0 : quiet + 1
+                }
+                if raised { raised = false; endTalk(); Haptic.tick() }
+            }
         }
     }
 
