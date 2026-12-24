@@ -299,16 +299,11 @@ struct RemoteView: View {
         }
     }
 
+    /// Hold to end: a touch that only brushes the button must not close the Mac screen.
     private var endButton: some View {
-        Button {
+        HoldToEnd(reduceMotion: reduceMotion) {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { screenSession = false; sessionKeys = false }
-            Haptic.firm()
-        } label: {
-            Text("End").font(.subheadline.weight(.bold)).foregroundStyle(Theme.onTalk)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.talk, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .accessibilityLabel("End the Mac screen")
     }
 
     /// What is in the place of the Mac picture in edit mode. Its free room has the add menus.
@@ -839,5 +834,46 @@ private struct HingeWatch: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+private struct HoldToEnd: View {
+    let reduceMotion: Bool
+    let action: () -> Void
+    @State private var holding = false
+    private let time = 0.6
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Text(holding ? "Hold" : "End").font(.subheadline.weight(.bold)).foregroundStyle(Theme.onTalk)
+            .contentTransition(.opacity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Theme.talk.opacity(0.55)
+                        // Fills while the finger is down. A release before the end empties it fast.
+                        Theme.talk.frame(width: holding ? geo.size.width : 0)
+                            .animation(holding && !reduceMotion ? .linear(duration: time) : .snappy(duration: 0.15), value: holding)
+                    }
+                }
+            }
+            .clipShape(shape)
+            .scaleEffect(holding && !reduceMotion ? 0.96 : 1)
+            .animation(.snappy(duration: 0.15), value: holding)
+            .contentShape(shape)
+            .onLongPressGesture(minimumDuration: time, maximumDistance: 40) {
+                Haptic.firm()
+                action()
+            } onPressingChanged: { down in
+                holding = down
+                if down { Haptic.prepare(); Haptic.tick() }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("End the Mac screen")
+            .accessibilityHint("Hold to end")
+            .accessibilityAddTraits(.isButton)
+            // VoiceOver and Switch Control cannot hold: one activation ends.
+            .accessibilityAction { Haptic.firm(); action() }
     }
 }
