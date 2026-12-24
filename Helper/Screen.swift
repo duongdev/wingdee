@@ -36,6 +36,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lag: (ms: Int, at: Date)?
     // Capture queue.
     private var frameGap = 0.0
+    private weak var encoderStream: SCStream?
+    private var lastImage: CVPixelBuffer?
     /// A copy of the bit rate for a new encoder (the phone turned: new size, same path).
     private var bitRateNow = LinkRate().bitRate
     private var lastFrame = 0.0
@@ -62,6 +64,9 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     Log.add("screen viewer connected")
                     // No lock call on this macOS: no session, because it would end with the Mac open.
                     if UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true, !MacLock.canLock { Log.add("no lock call on this macOS: session refused"); connection.cancel(); return }
+                    // No input lock (the Accessibility permission went away): no session, because the keyboard of the Mac would work under the cover.
+                    self.armInputLock()
+                    if UserDefaults.standard.object(forKey: "inputLock") as? Bool ?? true, !InputLock.shared.isOn { Log.add("no input lock: session refused"); connection.cancel(); return }
                     self.viewer?.cancel()
                     self.setSound(false)
                     self.soundWaiting = 0
@@ -107,7 +112,14 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         rate = LinkRate()
         worstBacklog = 0
         lag = nil
-        queue.async { self.frameGap = 0; self.bitRateNow = LinkRate().bitRate }
+        queue.async {
+            self.frameGap = 0
+            self.bitRateNow = LinkRate().bitRate
+            // A viewer that replaced the old one keeps the stream and the encoder: they must go back to the top step too.
+            guard let encoder = self.encoder else { return }
+            VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: self.bitRateNow as CFNumber)
+            VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: LinkRate().frameRate as CFNumber)
+        }
         rateTimer?.invalidate()
         rateTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self, self.viewer != nil else { return }
@@ -128,18 +140,21 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func sessionBegan() {
-        watchRate()
+    private func armInputLock() {
         InputLock.shared.onExit = { [weak self] in
             Log.add("escape held at the Mac: the session ends")
             self?.viewer?.cancel()
         }
         InputLock.shared.onInput = { MainActor.assumeIsolated { Brightness.peek() } }
+        InputLock.shared.start()
+    }
+
+    private func sessionBegan() {
+        watchRate()
         // A display that sleeps gives no picture, and the system does not add or remove a display while it sleeps. Wake it and keep it awake.
         // Given the old id, the system uses it again: one assertion for a session, not one for each start.
         IOPMAssertionDeclareUserActivity("Wingdee session" as CFString, kIOPMUserActiveLocal, &wake)
         if awake == 0 { IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Wingdee session" as CFString, &awake) }
-        InputLock.shared.start()
         onChange?()
     }
 
@@ -266,9 +281,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 Log.add("screen capture did not start: \(error.localizedDescription)")
                 guard run == self.run else { return }
                 stream = nil
-                virtual = nil
-                Brightness.restore()
-                Cover.hide()
+                // The end of the session undoes the rest in the right order: lock first, then the display, the brightness and the cover.
                 viewer?.cancel()
             }
         }
@@ -285,6 +298,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async {
             if let encoder = self.encoder { VTCompressionSessionInvalidate(encoder) }
             self.encoder = nil
+            self.lastImage = nil
             self.wantKey = true
         }
         Log.add("screen capture stopped")
@@ -299,13 +313,28 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         // A frame with no picture says only that nothing changed.
-        guard type == .screen, let image = sample.imageBuffer else { return }
+        guard type == .screen else { return }
+        // The encoder belongs to one stream. A new stream (new size, new session, the system stopped the old one) starts with a new encoder and a key frame.
+        if stream !== encoderStream {
+            if let encoder { VTCompressionSessionInvalidate(encoder) }
+            encoder = nil
+            encoderStream = stream
+            lastImage = nil
+            wantKey = true
+        }
+        // A still screen gives frames with no picture. When a key frame is due (after a drop, for a new viewer), the last picture goes out again.
+        guard let image = sample.imageBuffer ?? (wantKey ? lastImage : nil) else { return }
+        lastImage = image
         // A slow path gets fewer frames.
         let time = sample.presentationTimeStamp.seconds
         guard wantKey || frameGap == 0 || time - lastFrame >= frameGap || time < lastFrame else { return }
         lastFrame = time
         if encoder == nil { encoder = Self.makeEncoder(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image), bitRate: bitRateNow) }
-        guard let encoder else { return }
+        guard let encoder else {
+            // Too large for the encoder, for example. End, so the Mac does not stay dark with no picture on the phone.
+            DispatchQueue.main.async { if self.stream === stream { self.viewer?.cancel() } }
+            return
+        }
         let properties = wantKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         wantKey = false
         let capturedAt = Date().timeIntervalSince1970

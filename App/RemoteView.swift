@@ -152,12 +152,12 @@ struct RemoteView: View {
                 }
             }
         }
-        // A toast: a message must not move the controls.
+        .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }
+        // A toast: a message must not move the controls. After the Mac screen view, so it shows on top of it.
         .overlay(alignment: .top) {
             if let status { statusLine.padding(.top, 64).padding(.horizontal, 24).transition(.opacity).allowsHitTesting(false) }
         }
         .animation(.snappy(duration: 0.25), value: status)
-        .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }
         .onChange(of: editing) { if !editing { editScreen = false } }
         // The Mac lowers the quality of the picture when the phone is late.
         .onChange(of: screen.lag) { _, lag in if screenSession, lag > 0 { remote.send(.screenLag(ms: lag)) } }

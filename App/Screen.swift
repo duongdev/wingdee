@@ -15,6 +15,8 @@ final class ScreenStream: ObservableObject {
     private var worst = 0.0
     private var quietSeconds = 0
     private var lagTimer: Timer?
+    private var target: (host: NWEndpoint.Host, port: UInt16, key: Data)?
+    private var restarted = Date.distantPast
     let layer = AVSampleBufferDisplayLayer()
     let sound = SoundPlayer()
     private var connection: NWConnection?
@@ -41,7 +43,8 @@ final class ScreenStream: ObservableObject {
         }
         self.connection = connection
         best = .infinity; worst = 0; quietSeconds = 0
-        lagTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        target = (host, port.rawValue, key)
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
             // A still Mac screen sends no frames. After 3 seconds with none, the old number says nothing.
             if self.worst > 0 { self.quietSeconds = 0; self.lag = Int(self.worst * 1000) } else { self.quietSeconds += 1; if self.quietSeconds >= 3, self.lag != 0 { self.lag = 0 } }
@@ -52,6 +55,9 @@ final class ScreenStream: ObservableObject {
             if fake > 0 { self.lag = fake + Int.random(in: 0...9) }
             #endif
         }
+        // Common modes: it must also run while a finger moves the zoomed picture.
+        RunLoop.main.add(timer, forMode: .common)
+        lagTimer = timer
         connection.start(queue: .main)
         receive(connection)
     }
@@ -73,7 +79,7 @@ final class ScreenStream: ObservableObject {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self, weak connection] data, _, isComplete, error in
             guard let self, let connection, self.connection === connection else { return }
             if let data {
-                guard let frames = self.reader.push(data) else { self.stop(); return }
+                guard let frames = self.reader.push(data) else { self.stop(); self.closed = true; return }
                 frames.forEach(self.show)
                 self.reader.sound.forEach(self.sound.play)
             }
@@ -93,6 +99,12 @@ final class ScreenStream: ObservableObject {
             // A frame that does not decode breaks all frames after it. Start again at the next key frame.
             Log.add("screen decode failed")
             renderer.flush()
+            // The Mac sends a key frame only to a new viewer, so connect again. Not more than one time in 5 seconds.
+            if !frame.key, let target, Date().timeIntervalSince(restarted) > 5 {
+                restarted = Date()
+                start(host: target.host, port: target.port, key: target.key)
+                return
+            }
             guard frame.key else { return }
         }
         guard let format, let sample = Self.sample(frame.data, format: format) else { return }

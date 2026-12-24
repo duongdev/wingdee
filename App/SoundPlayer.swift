@@ -10,6 +10,7 @@ final class SoundPlayer {
     private let node = AVAudioPlayerNode()
     private var format: AVAudioFormat?
     private var decoder: SoundDecoder?
+    private var failed = Date.distantPast
     /// Frames given to the player and not played yet.
     private var queued = 0
     var muted = false { didSet { if muted { stop() } } }
@@ -17,16 +18,23 @@ final class SoundPlayer {
     init() { engine.attach(node) }
 
     func play(_ packet: SoundPacket) {
-        guard !muted, !Self.micBusy else { return }
+        guard !muted else { return }
         if decoder?.format.sampleRate != Double(packet.rate) { decoder = SoundDecoder(rate: Double(packet.rate)) }
         // Decode also when the packet is not played: the decoder needs every packet in order.
         guard let decoder, let buffer = decoder.decode(packet.data) else { return }
-        if format?.sampleRate != Double(packet.rate) || !engine.isRunning { guard start(rate: Double(packet.rate)) else { return } }
+        // After a talk the audio session is the one of the microphone: forget the format, so the next packet sets playback again.
+        guard !Self.micBusy else { format = nil; return }
+        if format?.sampleRate != Double(packet.rate) || !engine.isRunning {
+            // A phone call can hold the audio session. Not a new try for each packet.
+            guard Date().timeIntervalSince(failed) > 2 else { return }
+            guard start(rate: Double(packet.rate)) else { failed = Date(); return }
+        }
         let frames = Int(buffer.frameLength)
         // More than a quarter second in the queue: the network gave a burst. Drop, so the sound does not fall behind the picture.
         guard let format, queued < Int(format.sampleRate) / 4 else { return }
         queued += frames
-        node.scheduleBuffer(buffer) { [weak self] in DispatchQueue.main.async { self?.queued -= frames } }
+        // A stop also ends the buffers in the queue, after the count was set to 0.
+        node.scheduleBuffer(buffer) { [weak self] in DispatchQueue.main.async { if let self { self.queued = max(0, self.queued - frames) } } }
     }
 
     private func start(rate: Double) -> Bool {

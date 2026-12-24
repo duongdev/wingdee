@@ -35,7 +35,7 @@ final class InputLock {
     static let shared = InputLock()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
-    private var escapeDown: Date?
+    private var escape: DispatchWorkItem?
     private var lastHint = Date.distantPast
     var onExit: (() -> Void)?
     var onInput: (() -> Void)?
@@ -48,8 +48,8 @@ final class InputLock {
         let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .rightMouseDragged,
                                     .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel]
         for type in types { mask |= 1 << type.rawValue }
-        // 14: the brightness, volume and media keys. 29: trackpad gestures.
-        mask |= 1 << 14 | 1 << 29
+        // 14: the brightness, volume and media keys. 29 to 32, 18 to 20: trackpad gestures, with the swipes of three and four fingers.
+        for raw in [14, 18, 19, 20, 29, 30, 31, 32] { mask |= 1 << CGEventMask(raw) }
         guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, info in
             guard let info else { return Unmanaged.passUnretained(event) }
             return Unmanaged<InputLock>.fromOpaque(info).takeUnretainedValue().handle(type, event)
@@ -58,12 +58,12 @@ final class InputLock {
         source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-        escapeDown = nil
         Log.add("input lock on")
     }
 
     func stop() {
         guard let tap else { return }
+        escape?.cancel(); escape = nil
         CGEvent.tapEnable(tap: tap, enable: false)
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         self.tap = nil
@@ -79,10 +79,14 @@ final class InputLock {
         // 0: from a real device. Any other: a program made it.
         guard event.getIntegerValueField(.eventSourceUnixProcessID) == 0 else { return Unmanaged.passUnretained(event) }
         if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == 53 {
-            // The key repeats while it is held.
-            if let since = escapeDown { if Date().timeIntervalSince(since) >= 2 { escapeDown = nil; onExit?() } } else { escapeDown = Date() }
+            // A timer, not the repeats of the key: Key Repeat can be off.
+            if escape == nil {
+                let exit = DispatchWorkItem { [weak self] in self?.escape = nil; self?.onExit?() }
+                escape = exit
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: exit)
+            }
         } else if type == .keyUp || type == .keyDown {
-            escapeDown = nil
+            escape?.cancel(); escape = nil
         }
         // Only a key or a click: the system makes pointer events of its own when the displays change.
         let deliberate = type == .keyDown || type == .leftMouseDown || type == .rightMouseDown

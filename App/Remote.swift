@@ -154,7 +154,8 @@ final class Remote: ObservableObject {
         channel.start()
         datagrams = channel
         lastPong = Date()
-        pingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        // Common modes: the timer must also run while a finger moves a scroll view (the zoomed Mac screen, Settings). If not, the pings stop and the link is taken for dead.
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
             // No answer for 4 seconds: the link is dead even if TCP has not noticed. Connect again.
             if Date().timeIntervalSince(self.lastPong) > 4 { Log.add("no pong for 4 seconds"); self.commands?.close(); return }
@@ -163,6 +164,8 @@ final class Remote: ObservableObject {
             self.pings[self.nextPing] = Date()
             self.datagrams?.send(.ping(self.nextPing))
         }
+        RunLoop.main.add(timer, forMode: .common)
+        pingTimer = timer
     }
 
     // MARK: Send

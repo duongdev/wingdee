@@ -265,7 +265,8 @@ final class Server: ObservableObject {
         // Wake the display, so the password field is there.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             // The session can end in this second. No session: no password.
-            guard let self, self.screen.inSession, MacLock.locked else { return }
+            // Nothing was typed, so the try is not used.
+            guard let self, self.screen.inSession, MacLock.locked else { self?.unlockTried = false; return }
             self.unlockTyped = Date()
             Input.type(password)
             Input.key(KeyStroke(code: 36, modifiers: []))
@@ -329,7 +330,8 @@ final class Server: ObservableObject {
         case let .drag(down): Input.mouse(.left, down: down, single: true)
         case let .scrollPhase(phase): Input.scrollPhase(phase)
         case .smartZoom: Input.gesture(22)
-        case let .screenSize(width, height): screen.resize(CGSize(width: width, height: height))
+        // Clamped as whole numbers: a huge value must not reach the conversion back from a float.
+        case let .screenSize(width, height): screen.resize(CGSize(width: max(0, min(width, 10_000)), height: max(0, min(height, 10_000))))
         case let .unlock(password): unlock(password)
         case let .screenSound(on): screen.setSound(on)
         case let .screenLag(ms): screen.setLag(ms)
