@@ -73,7 +73,13 @@ final class Server: ObservableObject {
             self?.mic.stop()
             Input.restoreInputMethod()
             // Quit in a session: the cover, the virtual display and the sound tap go with the process. The lock and the brightness do not.
-            if self?.screen.inSession == true, UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true { MacLock.lock() }
+            if self?.screen.inSession == true, UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true {
+                MacLock.lock()
+                // The cover goes away when this returns. Wait here until the lock screen is up, 3 seconds at most, so the desktop does not show.
+                var waited = 0
+                while !MacLock.locked, waited < 30 { usleep(100_000); waited += 1 }
+                usleep(500_000)
+            }
             Brightness.restore()
         }
     }
