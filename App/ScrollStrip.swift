@@ -24,6 +24,8 @@ struct ScrollStrip: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(active ? Theme.point : Theme.line))
         .contentShape(Rectangle())
+        // A touch stops the glide at once, also when the finger does not move.
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0).onEnded { _ in remote.stopGlide() })
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in

@@ -56,7 +56,11 @@ struct RemoteView: View {
                     } else {
                         if !compact && !wide { KeyboardPanel(remote: remote, autofocus: false) }
                         // Everything the thumb must reach is in the lower part. The top is only for reading.
-                        statusLine.frame(maxHeight: .infinity, alignment: .bottom)
+                        VStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            quickKeys
+                            statusLine
+                        }
                         VStack(spacing: 12) {
                             smallRow(keyboardButton: compact)
                             HStack(spacing: 8) {
@@ -152,6 +156,28 @@ struct RemoteView: View {
                 .accessibilityAction(named: "Click") { remote.click(.left) }
                 .accessibilityAction(named: "Right click") { remote.click(.right) }
         }
+    }
+
+    /// Keys for chat and forms, with no keyboard open. In the top area: used less than the trackpad. Return is nearest the thumb.
+    private var quickKeys: some View {
+        HStack(spacing: 8) {
+            quickKey("⇧⏎", "Shift Return, new line", 36, .shift)
+            quickKey("⌫", "Delete", 51, [])
+            quickKey("space", "Space", 49, [])
+            quickKey("⏎", "Return", 36, [])
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func quickKey(_ cap: String, _ name: String, _ code: UInt16, _ modifiers: Modifiers) -> some View {
+        Button { remote.send(.key(code: code, modifiers: modifiers)); Haptic.tap() } label: {
+            Text(cap).font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(Theme.text)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+        }
+        .accessibilityLabel(name)
     }
 
     private var statusLine: some View {

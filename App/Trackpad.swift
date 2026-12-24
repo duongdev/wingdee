@@ -22,13 +22,24 @@ struct Trackpad: UIViewRepresentable {
         rightTap.numberOfTouchesRequired = 2
         let drag = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.drag))
         drag.minimumPressDuration = 0.35
-        [move, scroll, tap, rightTap, drag].forEach(view.addGestureRecognizer)
+        // Fires the moment a finger lands, before any other gesture knows what it is: a touch stops the scroll glide.
+        let touch = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.touchDown))
+        touch.minimumPressDuration = 0
+        touch.cancelsTouchesInView = false
+        touch.delegate = c
+        [move, scroll, tap, rightTap, drag, touch].forEach(view.addGestureRecognizer)
         return view
     }
 
     func updateUIView(_ view: UIView, context: Context) { context.coordinator.speed = speed }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        @objc func touchDown(_ press: UILongPressGestureRecognizer) {
+            if press.state == .began { remote.stopGlide() }
+        }
+
         let remote: Remote
         var speed = 1.6
         private var last = CGPoint.zero
