@@ -23,6 +23,7 @@ struct RemoteView: View {
     @AppStorage("voiceModule") private var moduleID = ""
     @AppStorage("keepAwake") private var keepAwake = true
     @AppStorage(PadPlace.quick.rawValue) private var quickStored = PadPlace.quick.standard
+    @AppStorage(PadPlace.below.rawValue) private var belowStored = PadPlace.below.standard
     @AppStorage(PadPlace.stripTop.rawValue) private var stripTopStored = PadPlace.stripTop.standard
     @AppStorage(PadPlace.stripBottom.rawValue) private var stripBottomStored = PadPlace.stripBottom.standard
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,7 +33,7 @@ struct RemoteView: View {
     private var module: VoiceModuleInfo? { modules.first { $0.id == moduleID } ?? modules.first }
     private var talking: Bool { talkingModule != nil }
     /// The user moved the talk button to another place. Then the bottom row has only the point button.
-    private var talkMoved: Bool { [quickStored, stripTopStored, stripBottomStored].contains { PadButton.list($0).contains { $0.id == PadButton.talk.id } } }
+    private var talkMoved: Bool { [quickStored, belowStored, stripTopStored, stripBottomStored].contains { PadButton.list($0).contains { $0.id == PadButton.talk.id } } }
 
     var body: some View {
         GeometryReader { geo in
@@ -71,14 +72,14 @@ struct RemoteView: View {
                             Spacer(minLength: 0)
                             // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
-                            if !PadButton.list(quickStored).isEmpty { quickKeys }
+                            if !PadButton.list(quickStored).isEmpty { padRow(quickStored, height: 44, keyboard: compact) }
                         }
                         VStack(spacing: 12) {
                             HStack(spacing: 8) {
                                 trackpad
                                 if !stripInColumn { stripColumn.frame(width: 52) }
                             }
-                            smallRow(keyboardButton: compact)
+                            if !PadButton.list(belowStored).isEmpty { padRow(belowStored, height: 52, keyboard: compact) }
                             holdRow
                         }
                         // Upright and unfolded, the keys take the top, so the controls get less.
@@ -184,10 +185,10 @@ struct RemoteView: View {
         }
     }
 
-    /// The buttons the user selected for above the trackpad. In the top area: used less than the trackpad. The last one is nearest the thumb.
-    private var quickKeys: some View {
+    /// A row of the buttons the user selected, above or below the trackpad. The last one is nearest the thumb.
+    private func padRow(_ stored: String, height: CGFloat, keyboard: Bool) -> some View {
         HStack(spacing: 8) {
-            ForEach(PadButton.list(quickStored)) { padButton($0).frame(height: 44) }
+            ForEach(PadButton.list(stored)) { padButton($0, keyboard: keyboard).frame(height: height) }
         }
         .buttonStyle(.plain)
     }
@@ -195,26 +196,43 @@ struct RemoteView: View {
     /// The scroll strip with the buttons the user put above and below it.
     private var stripColumn: some View {
         VStack(spacing: 8) {
-            ForEach(PadButton.list(stripTopStored)) { padButton($0).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
+            ForEach(PadButton.list(stripTopStored)) { padButton($0, keyboard: !showKeys).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
             ScrollStrip(remote: remote)
-            ForEach(PadButton.list(stripBottomStored)) { padButton($0).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
+            ForEach(PadButton.list(stripBottomStored)) { padButton($0, keyboard: !showKeys).frame(height: $0.id == PadButton.talk.id ? 84 : 48) }
         }
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private func padButton(_ button: PadButton) -> some View {
-        if button.id == PadButton.talk.id {
+    /// `keyboard` is false where the keys are on screen already: then the Keyboard button is not shown.
+    @ViewBuilder private func padButton(_ button: PadButton, keyboard: Bool) -> some View {
+        switch button.id {
+        case PadButton.talk.id:
             if let module { talkButton(module, icon: talking ? "waveform" : "mic.fill") }
-        } else {
-            RepeatButton { _ in remote.send(.key(code: button.code, modifiers: button.modifiers)) } label: {
-                Text(button.cap).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .foregroundStyle(Theme.text)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+        case PadButton.stopVoice.id:
+            if let module, module.canCancel {
+                Button { remote.send(.voiceCancel(id: module.id)); endTalk(); Haptic.firm() } label: { padLabel("Stop", caption: module.name) }
+                    .accessibilityLabel("Stop \(module.name)")
             }
-            .accessibilityLabel(button.name)
+        case PadButton.keyboard.id:
+            if keyboard { Button { showKeys = true; Haptic.tap() } label: { padLabel("Keyboard") } }
+        case PadButton.rightClick.id:
+            Button { remote.click(.right); Haptic.tap() } label: { padLabel("Right click") }
+        default:
+            RepeatButton { _ in remote.send(.key(code: button.code, modifiers: button.modifiers)) } label: { padLabel(button.cap) }
+                .accessibilityLabel(button.name)
         }
+    }
+
+    private func padLabel(_ title: String, caption: String? = nil) -> some View {
+        VStack(spacing: 2) {
+            if let caption { Text(caption).font(.caption2.weight(.medium)).foregroundStyle(Theme.muted).lineLimit(1) }
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(Theme.text)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
     }
 
     private func talkButton(_ module: VoiceModuleInfo, icon: String? = nil) -> some View {
@@ -243,21 +261,6 @@ struct RemoteView: View {
             .accessibilityAddTraits(.updatesFrequently)
     }
 
-    /// Right-hand order: the most used button is last, next to the thumb.
-    private func smallRow(keyboardButton: Bool) -> some View {
-        HStack(spacing: 8) {
-            if let module {
-                if module.canCancel {
-                    Button { remote.send(.voiceCancel(id: module.id)); endTalk(); Haptic.firm() } label: { smallLabel("Stop", caption: module.name) }
-                        .accessibilityLabel("Stop \(module.name)")
-                }
-            }
-            if keyboardButton { small("Keyboard") { showKeys = true } }
-            small("Right click") { remote.click(.right) }
-        }
-        .buttonStyle(.plain)
-    }
-
     /// Point is wider and on the right: it is the button the right thumb uses most.
     private var holdRow: some View {
         GeometryReader { row in
@@ -278,21 +281,6 @@ struct RemoteView: View {
         if !remote.connected { return remote.busy ? "Another phone controls this Mac" : "Searching for your Mac on this Wi-Fi" }
         if remote.hello?.inputAllowed == false { return "On the Mac, allow Accessibility for Wingdee Helper" }
         return notice ?? (heard.isEmpty ? nil : heard)
-    }
-
-    private func small(_ title: String, action: @escaping () -> Void) -> some View {
-        Button { action(); Haptic.tap() } label: { smallLabel(title, caption: nil) }
-    }
-
-    private func smallLabel(_ title: String, caption: String?) -> some View {
-        VStack(spacing: 2) {
-            if let caption { Text(caption).font(.caption2.weight(.medium)).foregroundStyle(Theme.muted) }
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, minHeight: 52)
-        .foregroundStyle(Theme.text)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
     }
 
     // MARK: Actions

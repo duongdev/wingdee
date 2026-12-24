@@ -11,9 +11,13 @@ struct PadButton: Identifiable {
 
     /// Not a key: the talk button. When it is in a place, it leaves the bottom row.
     static let talk = PadButton(id: "talk", cap: "Talk", name: "Talk button")
+    // Not keys: actions of the app.
+    static let stopVoice = PadButton(id: "stopVoice", cap: "Stop", name: "Stop the voice module (shown if the module has a stop action)")
+    static let keyboard = PadButton(id: "keyboard", cap: "Keys", name: "Keyboard")
+    static let rightClick = PadButton(id: "rightClick", cap: "Right", name: "Right click")
 
     static let all: [PadButton] = [
-        talk,
+        talk, stopVoice, keyboard, rightClick,
         PadButton(id: "space", cap: "space", name: "Space", code: 49),
         PadButton(id: "delete", cap: "⌫", name: "Delete", code: 51),
         PadButton(id: "shiftReturn", cap: "⇧⏎", name: "Shift Return, new line", code: 36, modifiers: .shift),
@@ -39,17 +43,24 @@ struct PadButton: Identifiable {
 
 /// The three places. The keys are the names in UserDefaults.
 enum PadPlace: String, CaseIterable, Identifiable {
-    case quick = "buttonsQuick", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom"
+    case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom"
 
     var id: String { rawValue }
     var title: String {
         switch self {
         case .quick: "Above the trackpad"
+        case .below: "Below the trackpad"
         case .stripTop: "Above the scroll strip"
         case .stripBottom: "Below the scroll strip"
         }
     }
-    var standard: String { self == .quick ? "space,delete,shiftReturn,return" : "" }
+    var standard: String {
+        switch self {
+        case .quick: "space,delete,shiftReturn,return"
+        case .below: "stopVoice,keyboard,rightClick"
+        default: ""
+        }
+    }
 }
 
 /// Settings page for one place: reorder, remove, add.
@@ -75,7 +86,7 @@ struct PadPlaceEditor: View {
             } header: {
                 Text("Shown, in this order")
             } footer: {
-                Text(place == .quick ? "From left to right. Four or five fit well on a folded phone." : "From top to bottom. Each button makes the scroll strip shorter.")
+                Text(place == .quick || place == .below ? "From left to right. The last one is nearest the right thumb. Four or five fit well on a folded phone." : "From top to bottom. Each button makes the scroll strip shorter.")
             }
             Section("Add") {
                 ForEach(PadButton.all.filter { !ids.contains($0.id) }) { button in
