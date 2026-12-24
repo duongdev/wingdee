@@ -32,7 +32,11 @@ public enum Features {
         about: "After a talk, push the iPhone away and stop it suddenly to press Return on the Mac. A countdown of 2 seconds covers the screen first: tap anywhere to cancel.",
         standard: false, needs: voice.id)
 
-    public static let all = [voice, airPointer, raiseToTalk, pushToSend]
+    public static let trackpadGestures = Feature(
+        id: "trackpadGestures", name: "Pinch and three-finger swipes",
+        about: "On the trackpad: pinch to zoom, swipe up with three fingers for Mission Control, down for the windows of the app, and left or right to change the Space. The swipes use the standard Mission Control shortcuts of the Mac.")
+
+    public static let all = [voice, airPointer, raiseToTalk, pushToSend, trackpadGestures]
 
     public static func feature(_ id: String?) -> Feature? { all.first { $0.id == id } }
 
