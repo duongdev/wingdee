@@ -163,7 +163,7 @@ struct RemoteView: View {
             guard screenSession else { unlockTried = false; return }
             guard remote.hello?.locked == true, screen.aspect != nil, !unlockTried, MacPassword.saved else { return }
             unlockTried = true
-            guard let password = await MacPassword.read() else { show("No Face ID: type the Mac password with the keyboard"); return }
+            guard let password = await MacPassword.read(mac: remote.link?.name ?? "your Mac") else { show("No Face ID: type the Mac password with the keyboard"); return }
             guard screenSession, remote.hello?.locked == true else { return }
             remote.send(.unlock(password: password))
             try? await Task.sleep(for: .seconds(6))

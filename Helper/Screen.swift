@@ -50,6 +50,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     // Only a phone with the pairing key gets here. The newest one gets the picture.
                     guard self.pending.removeValue(forKey: ObjectIdentifier(connection)) != nil else { connection.cancel(); return }
                     Log.add("screen viewer connected")
+                    // No lock call on this macOS: no session, because it would end with the Mac open.
+                    if UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true, !MacLock.canLock { Log.add("no lock call on this macOS: session refused"); connection.cancel(); return }
                     self.viewer?.cancel()
                     self.viewer = connection
                     self.sessionBegan()
@@ -102,17 +104,32 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// For any reason: End on the phone, a drop, Escape at the Mac, remote desktop off.
     private func sessionEnded() {
-        InputLock.shared.stop()
         if awake != 0 { IOPMAssertionRelease(awake); awake = 0 }
-        guard UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true else { endCapture(); onChange?(); return }
-        // Lock first. The displays stay dark until the lock screen is up, so the desktop does not show for a moment.
+        guard UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true else { InputLock.shared.stop(); endCapture(); onChange?(); return }
+        // Lock first. The cover, the dark displays and the input lock stay until the lock screen is up.
         MacLock.lock()
         endCapture(keepDark: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+        release(after: 0)
+    }
+
+    private func release(after tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self, self.viewer == nil else { return }
-            Brightness.restore()
-            Cover.hide()
-            self.onChange?()
+            // shortcut: after 5 seconds without a lock the Mac is released unlocked, because a keyboard that stays dead locks the owner out; add a second lock method if this log line ever shows.
+            guard MacLock.locked || tries >= 20 else {
+                if tries % 4 == 3 { MacLock.lock() }
+                self.release(after: tries + 1)
+                return
+            }
+            if !MacLock.locked { Log.add("the Mac did NOT lock in 5 seconds: released unlocked") }
+            // The lock screen needs a moment to draw.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, self.viewer == nil else { return }
+                InputLock.shared.stop()
+                Brightness.restore()
+                Cover.hide()
+                self.onChange?()
+            }
         }
     }
 

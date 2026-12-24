@@ -6,9 +6,12 @@ enum MacLock {
     static var locked: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false }
 
     /// No public call locks the screen at once. This is the one the menu bar uses.
+    static var canLock: Bool { dlopen(path, RTLD_NOW).map { dlsym($0, "SACLockScreenImmediate") != nil } ?? false }
+    private static let path = "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"
+
     static func lock() {
         typealias Lock = @convention(c) () -> Int32
-        guard let library = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_NOW),
+        guard let library = dlopen(path, RTLD_NOW),
               let symbol = dlsym(library, "SACLockScreenImmediate") else { Log.add("no lock call on this macOS: the Mac is NOT locked"); return }
         let result = unsafeBitCast(symbol, to: Lock.self)()
         Log.add("lock the Mac: \(result == 0 ? "done" : "error \(result)")")

@@ -27,10 +27,10 @@ enum MacPassword {
     }
 
     /// Asks for Face ID. Nil: the person said no, or Face ID was set up again and the item is gone.
-    static func read() async -> String? {
+    static func read(mac: String) async -> String? {
         await Task.detached {
             let context = LAContext()
-            context.localizedReason = "Unlock your Mac"
+            context.localizedReason = "Unlock \(mac)"
             var item = query
             item[kSecReturnData] = true
             item[kSecUseAuthenticationContext] = context

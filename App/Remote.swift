@@ -47,6 +47,8 @@ final class Remote: ObservableObject {
     func pair(_ link: PairingLink) {
         // The old Mac must lose this phone before the new key is used.
         teardown()
+        // The saved Mac password is for the Mac of the old key only.
+        if link.key != self.link?.key { MacPassword.remove() }
         // If the Keychain refuses, the pairing still works until the app stops.
         _ = Keychain.save(Data(link.url.absoluteString.utf8), account: "phone-link")
         UserDefaults.standard.removeObject(forKey: "awayAddress")
@@ -55,6 +57,7 @@ final class Remote: ObservableObject {
     }
 
     func forget() {
+        MacPassword.remove()
         _ = Keychain.save(nil, account: "phone-link")
         UserDefaults.standard.removeObject(forKey: "awayAddress")
         link = nil
