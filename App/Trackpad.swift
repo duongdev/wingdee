@@ -87,6 +87,8 @@ struct Trackpad: UIViewRepresentable {
         private var scrollOpen = false
         /// The Mac got the start of a zoom gesture and waits for its end.
         private var zooming = false
+        /// This two-finger touch opened Notification Centre. It does not scroll.
+        private var edgeSwipe = false
 
         // Three fingers
         private var swiped = false
@@ -154,7 +156,15 @@ struct Trackpad: UIViewRepresentable {
                 twoFingers = pinching && abs((pinchRecognizer?.scale ?? 1) - 1) > pinchStart ? .pinch : .scroll
                 scrollTravel = 0
             }
+            if pan.state == .began {
+                // Two fingers that start at the right edge and move left: Notification Centre, as on a Mac trackpad.
+                let width = pan.view?.bounds.width ?? 0, v = pan.velocity(in: pan.view)
+                let atEdge = (0..<pan.numberOfTouches).contains { pan.location(ofTouch: $0, in: pan.view).x > width - 28 }
+                edgeSwipe = twoFingers == .scroll && atEdge && v.x < 0 && abs(v.x) > abs(v.y)
+                if edgeSwipe { remote.send(.system(.notifications)); Haptic.firm() }
+            }
             if pan.state == .ended || pan.state == .cancelled || pan.state == .failed {
+                edgeSwipe = false
                 guard scrollOpen else { return }
                 endScroll()
                 if pan.state == .ended, twoFingers != .pinch {
@@ -163,7 +173,7 @@ struct Trackpad: UIViewRepresentable {
                 }
                 return
             }
-            guard twoFingers != .pinch, !threeFingers else { return }
+            guard twoFingers != .pinch, !threeFingers, !edgeSwipe else { return }
             if !scrollOpen {
                 scrollOpen = true
                 sinceDetent = 0

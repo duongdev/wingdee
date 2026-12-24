@@ -184,7 +184,21 @@ enum Input {
         .volumeUp: 0, .volumeDown: 1, .brightnessUp: 2, .brightnessDown: 3, .mute: 7, .playPause: 16, .next: 17, .previous: 18,
     ]
 
+    /// Opens or closes Notification Centre with a click on the clock in the menu bar. The edge swipe of a real trackpad cannot be sent as an event.
+    private static func toggleNotifications() {
+        let old = location, bounds = CGDisplayBounds(CGMainDisplayID())
+        let clock = CGPoint(x: bounds.maxX - 30, y: bounds.minY + 12)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: clock, mouseButton: .left) else { return }
+            event.flags = []
+            event.post(tap: .cghidEventTap)
+        }
+        // After the click is delivered, the cursor goes back to its place.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { CGWarpMouseCursorPosition(old) }
+    }
+
     static func system(_ key: SystemKey) {
+        if key == .notifications { toggleNotifications(); return }
         guard let code = mediaKeys[key] else {
             // Only the display: the Mac stays awake, so the phone can wake the display with a move.
             let sleep = Process()

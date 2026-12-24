@@ -463,6 +463,7 @@ struct RemoteView: View {
     private var status: String? {
         if !remote.connected { return remote.busy ? "Another phone controls this Mac" : "Searching for your Mac on this Wi-Fi" }
         if remote.hello?.inputAllowed == false { return "On the Mac, allow Accessibility for Wingdee Helper" }
+        if screenOn, remote.hello?.screenPort == nil { return "Mac screen: on the Mac, turn on Allow remote desktop in the Wingdee Helper settings" }
         return notice ?? (heard.isEmpty ? nil : heard)
     }
 

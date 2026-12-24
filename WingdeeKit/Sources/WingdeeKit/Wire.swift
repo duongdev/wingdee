@@ -115,7 +115,7 @@ public enum Tailscale {
 
 /// A key that is not on the key code table: the Mac takes it as a media key or runs a system action.
 public enum SystemKey: String, Codable, CaseIterable, Sendable {
-    case playPause, next, previous, volumeUp, volumeDown, mute, brightnessUp, brightnessDown, sleepDisplay
+    case playPause, next, previous, volumeUp, volumeDown, mute, brightnessUp, brightnessDown, sleepDisplay, notifications
 }
 
 public enum Command: Codable, Equatable {
