@@ -31,10 +31,10 @@ enum Input {
         event.post(tap: .cghidEventTap)
     }
 
-    static func mouse(_ button: MouseButton, down: Bool) {
+    static func mouse(_ button: MouseButton, down: Bool, single: Bool = false) {
         if down {
             // The click state makes two fast clicks a double-click.
-            clickCount = button == lastButton && Date().timeIntervalSince(lastDown) < 0.35 ? clickCount + 1 : 1
+            clickCount = !single && button == lastButton && Date().timeIntervalSince(lastDown) < 0.35 ? clickCount + 1 : 1
             lastButton = button
             lastDown = Date()
             held = button

@@ -71,6 +71,8 @@ struct Trackpad: UIViewRepresentable {
         private var scrollTravel: CGFloat = 0
         /// The Mac got the start of a zoom gesture and waits for its end.
         private var zooming = false
+        private var lastTap = Date.distantPast
+        private var tapDrag = false
         private enum TwoFingers { case undecided, scroll, pinch }
         private var twoFingers = TwoFingers.undecided
         /// The distance between the fingers must change by this part before two fingers are a pinch. Set by feel.
@@ -87,6 +89,17 @@ struct Trackpad: UIViewRepresentable {
         }
 
         @objc func move(_ pan: UIPanGestureRecognizer) {
+            // A tap, then a touch that moves: a drag, as on a Mac trackpad with tap to drag.
+            if pan.state == .began, Date().timeIntervalSince(lastTap) < 0.3 {
+                tapDrag = true
+                remote.send(.drag(down: true))
+                Haptic.firm()
+            }
+            if tapDrag, pan.state == .ended || pan.state == .cancelled || pan.state == .failed {
+                tapDrag = false
+                remote.send(.drag(down: false))
+                Haptic.tap()
+            }
             let t = pan.translation(in: pan.view)
             pan.setTranslation(.zero, in: pan.view)
             send(t, velocity: pan.velocity(in: pan.view))
@@ -159,7 +172,7 @@ struct Trackpad: UIViewRepresentable {
             if scrolled > 22 { scrolled = 0; Haptic.tick() }
         }
 
-        @objc func tap() { remote.stopGlide(); remote.click(.left); Haptic.tap() }
+        @objc func tap() { remote.stopGlide(); remote.click(.left); lastTap = Date(); Haptic.tap() }
         @objc func rightTap() { remote.click(.right); Haptic.firm() }
 
         @objc func drag(_ press: UILongPressGestureRecognizer) {

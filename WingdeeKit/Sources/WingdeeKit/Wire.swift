@@ -101,6 +101,8 @@ public enum Command: Codable, Equatable {
     case system(SystemKey)
     /// A trackpad pinch. `phase`: 1 began, 2 changed, 4 ended. `amount` is the change of the zoom since the last message (0.1 is 10 % larger).
     case magnify(amount: Double, phase: Int)
+    /// The left button for a drag that starts with a tap and then a touch that moves. Always one click, never the second click of a double-click.
+    case drag(down: Bool)
     /// Mac to phone, before it closes the connection: another phone controls this Mac.
     case busy
 }

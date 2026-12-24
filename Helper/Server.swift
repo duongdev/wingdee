@@ -250,6 +250,7 @@ final class Server: ObservableObject {
             }
         case let .system(key): Input.system(key)
         case let .magnify(amount, phase): Input.magnify(amount, phase: phase)
+        case let .drag(down): Input.mouse(.left, down: down, single: true)
         case .hello, .busy: break
         }
     }
