@@ -44,7 +44,8 @@ struct RemoteView: View {
                         // The talk button is hidden here. A locked microphone must stay visible and stoppable.
                         if talking {
                             HStack {
-                                statusLine
+                                Waveform(animated: !reduceMotion).accessibilityHidden(true)
+                                Text("\(talkingModule?.name ?? "") hears your phone").font(.footnote.weight(.medium)).foregroundStyle(Theme.talk)
                                 Spacer()
                                 Button("Stop listening") { endTalk(); Haptic.firm() }
                                     .font(.subheadline.weight(.bold)).foregroundStyle(Theme.talk).frame(minHeight: 44)
@@ -59,14 +60,14 @@ struct RemoteView: View {
                         VStack(spacing: 8) {
                             Spacer(minLength: 0)
                             quickKeys
-                            statusLine
+                            if status != nil { statusLine }
                         }
                         VStack(spacing: 12) {
-                            smallRow(keyboardButton: compact)
                             HStack(spacing: 8) {
                                 trackpad
                                 if !stripInColumn { ScrollStrip(remote: remote).frame(width: 52) }
                             }
+                            smallRow(keyboardButton: compact)
                             holdRow
                         }
                         // Upright and unfolded, the keys take the top, so the controls get less.
@@ -175,9 +176,9 @@ struct RemoteView: View {
     /// Keys for chat and forms, with no keyboard open. In the top area: used less than the trackpad. Return is nearest the thumb.
     private var quickKeys: some View {
         HStack(spacing: 8) {
-            quickKey("⇧⏎", "Shift Return, new line", 36, .shift)
-            quickKey("⌫", "Delete", 51, [])
             quickKey("space", "Space", 49, [])
+            quickKey("⌫", "Delete", 51, [])
+            quickKey("⇧⏎", "Shift Return, new line", 36, .shift)
             quickKey("⏎", "Return", 36, [])
         }
         .buttonStyle(.plain)
@@ -195,15 +196,10 @@ struct RemoteView: View {
     }
 
     private var statusLine: some View {
-        HStack(spacing: 10) {
-            if talking { Waveform(animated: !reduceMotion).accessibilityHidden(true) }
-            Text(status).font(.footnote.weight(.medium))
-                .foregroundStyle(talking ? Theme.talk : pointing ? Theme.point : Theme.muted)
-                .multilineTextAlignment(.center)
-        }
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.updatesFrequently)
+        Text(status ?? "").font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
+            .multilineTextAlignment(.center)
+            .frame(minHeight: 28)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 
     /// Right-hand order: the most used button is last, next to the thumb.
@@ -215,8 +211,8 @@ struct RemoteView: View {
                         .accessibilityLabel("Stop \(module.name)")
                 }
             }
-            small("Right click") { remote.click(.right) }
             if keyboardButton { small("Keyboard") { showKeys = true } }
+            small("Right click") { remote.click(.right) }
         }
         .buttonStyle(.plain)
     }
@@ -252,14 +248,11 @@ struct RemoteView: View {
         .frame(height: 108)
     }
 
-    private var status: String {
+    /// Only problems and messages. The talk and point buttons show their own state.
+    private var status: String? {
         if !remote.connected { return remote.busy ? "Another phone controls this Mac" : "Searching for your Mac on this Wi-Fi" }
         if remote.hello?.inputAllowed == false { return "On the Mac, allow Accessibility for Wingdee Helper" }
-        if let notice { return notice }
-        if let talkingModule { return "\(talkingModule.name) hears your phone" }
-        if pointing { return "Tap the button for a click" }
-        if remote.hello?.casting == true { return "Casting" }
-        return module.map { "\($0.name) ready" } ?? "Connected"
+        return notice
     }
 
     private func small(_ title: String, action: @escaping () -> Void) -> some View {
