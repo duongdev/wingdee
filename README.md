@@ -1,0 +1,149 @@
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="Wingdee icon">
+</p>
+
+<h1 align="center">Wingdee</h1>
+
+<p align="center">Control a Mac from the sofa with an iPhone: trackpad, air pointer, keyboard and voice.</p>
+
+<p align="center">
+  <img src="docs/images/remote.png" width="270" alt="The remote on a folded iPhone Duo: quick keys, trackpad, scroll strip, talk and point buttons">
+  <img src="docs/images/keyboard.png" width="270" alt="The keyboard panel with arrow and modifier keys">
+</p>
+<p align="center">
+  <img src="docs/images/unfolded.png" width="548" alt="The remote on an unfolded iPhone Duo: keys on the left, trackpad on the right">
+</p>
+
+Wingdee is for a Mac that is too far away to touch, for example a MacBook that shows its screen on a TV. It has two parts: an iPhone app, and a small menu bar app on the Mac (the helper). They talk directly on your Wi-Fi. There is no account and no server.
+
+> **Status:** early (0.1). It is in daily use by the author, but there is no signed release yet. You build it from source.
+
+## Features
+
+- **Trackpad.** Move, tap to click, two-finger tap for right click, press and hold to drag, two-finger scroll.
+- **Air pointer.** Hold a button and turn your wrist to move the cursor, like a presentation remote. A stabilizer removes hand shake.
+- **Scroll strip.** A tall strip for the thumb, with momentum that stops the moment you touch it again.
+- **Keyboard.** Text goes to the Mac as you type, with any iPhone keyboard or language. Arrow, modifier and quick keys repeat while held.
+- **Voice modules.** Hold a button to talk to a voice tool on the Mac. The phone microphone becomes the Mac microphone, so you do not need to be near the Mac. Modules are data, not code: each one is a name plus a URL or key sequence for start, stop and cancel. Skydive and Spokenly are included.
+- **One-hand layout.** All main controls sit in reach of the right thumb. The layout changes for a folded and an unfolded iPhone Duo.
+- **Cast button (experimental).** Starts or stops screen mirroring to an Apple TV that you select in the helper.
+- **Control Center button.** Opens the remote from Control Center or the Lock Screen.
+- **Low latency.** Pointer and scroll data use encrypted datagrams. The header shows the round-trip time, usually 1 to 5 ms on a good Wi-Fi.
+
+## Requirements
+
+| | Minimum |
+|---|---|
+| iPhone | iOS 27 |
+| Mac | macOS 15 |
+| To build | Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen), an Apple developer team (a free one is enough for your own devices) |
+| Network | Both devices on the same Wi-Fi. Bonjour must not be blocked. |
+
+## Build from source
+
+```bash
+git clone https://github.com/duongdev/wingdee.git
+```
+
+```bash
+cd wingdee && cp Local.xcconfig.example Local.xcconfig
+```
+
+Set your team ID and a bundle prefix that you own in `Local.xcconfig`. Then generate the Xcode project:
+
+```bash
+brew install xcodegen && xcodegen generate
+```
+
+Open `Wingdee.xcodeproj`. Run the `WingdeeHelper` scheme on the Mac and the `Wingdee` scheme on the iPhone. For daily use, build the helper in the Release configuration and copy `Wingdee Helper.app` to `/Applications`, because macOS ties the Accessibility permission to the app's path and signature.
+
+## Set up
+
+The helper opens a setup guide at first start. It has five steps, and it updates as you go.
+
+1. **Accessibility.** Allow Wingdee Helper in System Settings > Privacy & Security > Accessibility. The helper needs this to move the cursor and press keys.
+2. **Local Network.** Allow it on the Mac and on the iPhone when the system asks.
+3. **Pair.** Open the iPhone app and scan the QR code that the helper shows. Check that both devices show the same six-character code.
+4. **Voice (optional).** Click "Install voice driver". This downloads [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), checks its hash and signature, and installs it with one admin password prompt. No restart is necessary.
+5. **Cast (optional).** Type the exact name of your Apple TV.
+
+## How it works
+
+```
+iPhone app                                   Wingdee Helper (Mac menu bar)
+----------                                   -----------------------------
+touches, motion, text, microphone            CGEvent: cursor, clicks, scroll, keys
+        |                                    audio engine -> BlackHole -> Mac input
+        |   TCP, TLS 1.2 PSK    commands, text, state        ^
+        +---------------------------------------------------+
+        |   UDP, DTLS 1.2 PSK   move, scroll, ping, audio    |
+        +---------------------------------------------------+
+            found with Bonjour (_wingdee._tcp)
+```
+
+- The helper advertises itself with Bonjour. The phone connects to it by name, so no IP address is necessary.
+- Commands that must arrive (clicks, keys, text, module start and stop) use the TCP channel. Data that is only useful when fresh (pointer movement, scroll, ping, audio) uses datagrams.
+- Voice: the phone records 16 kHz mono audio and sends it in datagrams. The helper plays it into the BlackHole virtual device and makes that device the Mac's default input only while you talk. Then it puts the old input back.
+- Up to four paired devices can be connected at one time.
+
+### Voice modules
+
+A module has three actions: on start, on stop, and cancel. Each action is empty, a URL (`spokenly://start`), or a key sequence (`ctrl+space`, `esc esc`). A module can be "hold to talk" or "tap to start and stop", and it can use the phone microphone or not. Edit modules in the helper Settings. The phone gets the list from the helper.
+
+## Security
+
+- Pairing makes a random 32-byte key on the Mac. The QR code carries it to the phone. Both sides keep it in the Keychain.
+- Both channels use that key as a pre-shared key (cipher suite `TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256`), so traffic is encrypted and has forward secrecy. A device without the key cannot complete the handshake.
+- The six-character check code lets you confirm that the phone has the key of the Mac in front of you.
+- "New key (unpairs all phones)" in the helper pairing window makes a new key and disconnects every paired device.
+- Anyone who has the key and is on your Wi-Fi can control the Mac. Do not share the QR code or a screenshot of it.
+- The helper is not sandboxed. It needs Accessibility to do its job, and the voice driver install runs one command as administrator.
+
+To report a security problem, use GitHub's private vulnerability reporting on this repository ("Security" tab > "Report a vulnerability"). Please do not open a public issue.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `App/` | The iPhone app (SwiftUI) |
+| `Control/`, `Shared/` | The Control Center button and its intent |
+| `Helper/` | The Mac menu bar app: server, input, audio, voice modules, cast, setup guide |
+| `WingdeeKit/` | Swift package used by both apps: wire format, channels, pairing, pointer filter. It has the tests. |
+| `Icon/` | The app icon as an Icon Composer document |
+| `project.yml` | XcodeGen project definition. `Wingdee.xcodeproj` is generated and not in git. |
+| `.scratch/`, `docs/agents/` | The original spec and issue files, and notes for coding agents |
+
+## Development
+
+```bash
+cd WingdeeKit && swift test
+```
+
+The tests cover the wire format, the pairing link, the typing delta, the pointer filter, and a loopback TLS and DTLS connection. Gestures, haptics and audio have no automated tests. Check them on a real iPhone.
+
+To read the log of both apps on the Mac:
+
+```bash
+/usr/bin/log stream --info --predicate 'subsystem == "dev.duong.wingdee"'
+```
+
+## Known limits
+
+- No signed, notarized release. You must build the apps yourself.
+- The Cast button drives the macOS Screen Mirroring menu through Accessibility. It can break when macOS changes that menu.
+- Key codes use the ANSI (US) layout for shortcuts. Typed text is not affected.
+- When one of several connected phones disconnects, the helper releases held buttons and ends an active talk for all phones.
+- English interface only.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## Acknowledgements
+
+- [BlackHole](https://github.com/ExistentialAudio/BlackHole) by Existential Audio is the virtual audio device for voice. It is GPL-3.0, so Wingdee does not include it. The helper downloads the official installer.
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) generates the Xcode project.
+
+## License
+
+[MIT](LICENSE)

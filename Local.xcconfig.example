@@ -1,0 +1,5 @@
+// Copy this file to Local.xcconfig. Local.xcconfig is not in git.
+// Your Apple developer team ID, from developer.apple.com > Membership.
+DEVELOPMENT_TEAM = ABCDE12345
+// Bundle IDs must be unique for each team. Use a prefix that you own.
+BUNDLE_PREFIX = com.example
