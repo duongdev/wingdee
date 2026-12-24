@@ -36,7 +36,7 @@ import Testing
     let hello = Hello(name: "Mac", udpPort: 5000, modules: [.init(id: "a", name: "Skydive", hold: true, usesMic: true, canCancel: true)], canCast: true, casting: false, inputAllowed: true, micReady: true)
     let cases: [Command] = [
         .hello(hello), .mouse(button: .right, down: true), .text("Đà Nẵng"),
-        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast,
+        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true),
     ]
     for command in cases {
         #expect(try JSONDecoder().decode(Command.self, from: JSONEncoder().encode(command)) == command)
@@ -50,6 +50,10 @@ import Testing
     #expect(link.fingerprint != PairingLink(name: "x", key: PairingLink.newKey()).fingerprint)
     #expect(PairingLink("wingdee://pair?key=abcd") == nil)
     #expect(PairingLink("https://example.com") == nil)
+    var hostile = URLComponents(string: link.url.absoluteString)!
+    hostile.queryItems![0].value = "Mac\n\u{202E}Check code: 000 000 " + String(repeating: "x", count: 80)
+    let cleaned = PairingLink(hostile.url!.absoluteString)!.name
+    #expect(cleaned.count <= 40 && !cleaned.contains("\n") && !cleaned.contains(":") && !cleaned.unicodeScalars.contains("\u{202E}"))
 }
 
 @Test func moduleActionsParse() {

@@ -23,7 +23,7 @@ struct SettingsView: View {
                     status(server.blackHoleLoaded, yes: "Ready", no: "Not loaded. Install BlackHole 2ch, then restart the Mac.")
                 }
                 if server.keyNotSaved {
-                    Label("The Keychain did not save the pairing key. After a restart of the helper, pair the phone again.", systemImage: "exclamationmark.triangle.fill")
+                    Label("The Keychain did not save the pairing key. After a restart of the helper, pair the phone again with a new key.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
                 Button("Pair a phone") { showPairing = true }

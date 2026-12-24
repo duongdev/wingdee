@@ -178,10 +178,10 @@ final class Server: ObservableObject {
             guard let module = modules.first(where: { $0.id == id }) else { return }
             if activeModule == id { activeModule = nil; mic.stop() }
             ModuleRunner.run(module.cancel)
-        case .cast:
+        case let .cast(on):
             guard !castTarget.isEmpty, !castBusy else { return }
             castBusy = true
-            Cast.toggle(target: castTarget) { [weak self] nowCasting in
+            Cast.set(on, target: castTarget) { [weak self] nowCasting in
                 guard let self else { return }
                 self.castBusy = false
                 if let nowCasting { self.casting = nowCasting }

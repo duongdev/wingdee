@@ -83,7 +83,7 @@ struct RemoteView: View {
             Spacer(minLength: 8)
             if remote.hello?.canCast == true {
                 let on = remote.hello?.casting == true
-                Button { remote.send(.cast) } label: {
+                Button { remote.send(.cast(on: !on)) } label: {
                     Label(on ? "Casting" : "Cast", systemImage: "airplayvideo").font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14).frame(height: 44)
                         .foregroundStyle(on ? Theme.ground : Theme.text)

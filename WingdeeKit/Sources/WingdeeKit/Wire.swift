@@ -90,7 +90,7 @@ public enum Command: Codable, Equatable {
     case key(code: UInt16, modifiers: Modifiers)
     case voice(id: String, on: Bool)
     case voiceCancel(id: String)
-    case cast
+    case cast(on: Bool)
 }
 
 public enum Frame {

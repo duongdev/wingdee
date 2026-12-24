@@ -20,13 +20,13 @@ enum Cast {
 
     private static func role(_ element: AXUIElement) -> String { attr(element, kAXRoleAttribute) ?? "" }
 
-    /// Starts mirroring to the Apple TV with exactly this name, or stops it if it is on.
-    /// Calls back on the main queue with the new state, or nil if the TV was not found.
-    static func toggle(target: String, done: @escaping (Bool?) -> Void) {
+    /// Makes mirroring to the Apple TV with exactly this name on or off.
+    /// Calls back on the main queue with the state read from System Settings, or nil if the TV was not found.
+    static func set(_ on: Bool, target: String, done: @escaping (Bool?) -> Void) {
         let previous = NSWorkspace.shared.frontmostApplication
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension")!)
         DispatchQueue.global(qos: .userInitiated).async {
-            let state = run(target: target)
+            let state = run(on, target: target)
             DispatchQueue.main.async {
                 // Do not quit Settings: a quit right after the press stops the connection.
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.hide()
@@ -43,8 +43,7 @@ enum Cast {
         return hits
     }
 
-    // shortcut: the state comes from the menu mark before the press, not from a check after it; read the menu again after the press if the Cast button ever shows the wrong state.
-    private static func run(target: String) -> Bool? {
+    private static func run(_ on: Bool, target: String) -> Bool? {
         var settings: NSRunningApplication?
         for _ in 0..<40 where settings == nil {
             settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
@@ -57,6 +56,26 @@ enum Cast {
         // A press on a menu button does not return until the menu closes.
         AXUIElementSetMessagingTimeout(app, 1)
 
+        guard let item = openMenuItem(app, target: target) else { return nil }
+        if isMarked(item) == on {
+            closeMenus(app)
+            return on
+        }
+        AXUIElementPerformAction(item, kAXPressAction as CFString)
+        // Give the connection time, then read the real state: the press can fail.
+        sleep(2)
+        guard let after = openMenuItem(app, target: target) else { return nil }
+        let state = isMarked(after)
+        closeMenus(app)
+        return state
+    }
+
+    private static func isMarked(_ item: AXUIElement) -> Bool {
+        !((attr(item, "AXMenuItemMarkChar") as String?) ?? "").isEmpty
+    }
+
+    /// Opens the Add (+) menu and returns the entry for this TV. The menu stays open.
+    private static func openMenuItem(_ app: AXUIElement, target: String) -> AXUIElement? {
         // The menu content is fixed when it opens, and discovery can be late: open it again until the TV is there.
         for _ in 0..<14 {
             usleep(500_000)
@@ -66,13 +85,7 @@ enum Cast {
             let items = all(app) { role($0) == "AXMenuItem" && (attr($0, kAXTitleAttribute) as String?) == target }
             // Two receivers with the same name: the screen must not go to the wrong one.
             if items.count > 1 { closeMenus(app); return nil }
-            if let item = items.first {
-                let wasOn = !((attr(item, "AXMenuItemMarkChar") as String?) ?? "").isEmpty
-                AXUIElementPerformAction(item, kAXPressAction as CFString)
-                // Give the connection time before Settings is hidden.
-                sleep(2)
-                return !wasOn
-            }
+            if let item = items.first { return item }
             closeMenus(app)
         }
         return nil

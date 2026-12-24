@@ -22,7 +22,7 @@ struct WingdeeApp: App {
                 Button("Pair") { if let pending { remote.pair(pending) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("The link says “\(pending?.name ?? "")”. Pair only if Wingdee Helper on your Mac shows this check code: \(pending?.fingerprint ?? "").\(remote.link == nil ? "" : " This replaces your current Mac.")")
+                Text("Check code: \(pending?.fingerprint ?? "")\nPair only if Wingdee Helper on your Mac shows the same code.\(remote.link == nil ? "" : " This replaces your current Mac.")\nName in the link (not verified): \(pending?.name ?? "")")
             }
             .onChange(of: phase, initial: true) { _, phase in
                 if phase == .active { remote.resume() } else if phase == .background { remote.suspend() }

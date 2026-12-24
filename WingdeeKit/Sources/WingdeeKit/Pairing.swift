@@ -38,7 +38,12 @@ public struct PairingLink: Equatable {
               key.count == 32
         else { return nil }
         self.key = key
-        self.name = parts.queryItems?.first(where: { $0.name == "name" })?.value ?? "Mac"
+        // Anyone can write a link. Keep the name short and plain so it cannot imitate other text on screen.
+        let raw = parts.queryItems?.first(where: { $0.name == "name" })?.value ?? ""
+        let plain = String(raw.unicodeScalars.filter {
+            CharacterSet.alphanumerics.contains($0) || " -_.'’()".unicodeScalars.contains($0)
+        }.prefix(40)).trimmingCharacters(in: .whitespaces)
+        self.name = plain.isEmpty ? "Mac" : plain
     }
 }
 
@@ -55,15 +60,16 @@ public enum Keychain {
         return SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
-    /// Nil deletes the item. False means the Keychain refused; the old item is then still there.
+    /// Nil deletes the item. False means the Keychain refused the new value.
     public static func save(_ data: Data?, account: String) -> Bool {
         let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
         guard let data else {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
         }
-        let update = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
-        if update != errSecItemNotFound { return update == errSecSuccess }
+        if SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary) == errSecSuccess { return true }
+        // No item, or the update failed. Remove the old value so a replaced key cannot come back, then add.
+        SecItemDelete(query as CFDictionary)
         var item = query
         item[kSecValueData] = data
         item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
