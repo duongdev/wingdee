@@ -157,5 +157,10 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(dictationDelta(old: "I", new: "Hi there") == (1, "Hi there"))
     let said = "open the settings window"
     #expect(dictationDelta(old: said, new: "and close it") == (0, " and close it"))
+    // Starts over with the same first letters, and after a short text.
+    #expect(dictationDelta(old: said, new: "open it") == (0, " open it"))
+    #expect(dictationDelta(old: "Every time", new: "Every") == (5, ""))
+    #expect(dictationDelta(old: "Every time I pause", new: "And speak again") == (0, " And speak again"))
+    #expect(dictationDelta(old: "Hello there", new: "It") == (0, " It"))
     #expect(dictationDelta(old: said, new: "") == (said.count, ""))
 }

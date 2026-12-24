@@ -11,10 +11,13 @@ public func typingDelta(old: String, new: String) -> (deletes: Int, insert: Stri
 }
 
 /// The same for dictation, where `new` is all the recognizer heard up to now. It revises its last words, and Delete corrects them on the Mac.
-/// But after a pause a recognizer can start over with only the new words. Then the old text must stay: the new words go after it.
+/// But after a pause a recognizer starts over with only the new words. Then the old text must stay: the new words go after it.
 public func dictationDelta(old: String, new: String) -> (deletes: Int, insert: String) {
     let delta = typingDelta(old: old, new: new)
-    // 20: longer than a first word that changed, shorter than a sentence.
-    if old.count > 20, delta.deletes == old.count, !new.isEmpty { return (0, " " + delta.insert) }
+    // A revision keeps most of the old text. If less than half stays, this is a new start and not a revision.
+    // 8: a first word or two can change fully.
+    if old.count >= 8, !new.isEmpty, (old.count - delta.deletes) * 2 < old.count {
+        return (0, " " + new.precomposedStringWithCanonicalMapping)
+    }
     return delta
 }
