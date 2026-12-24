@@ -1,18 +1,14 @@
 import AVFoundation
 import SwiftUI
 
-/// The last second or so of microphone loudness. Its own object, so only the talk button draws again.
-final class MicLevel: ObservableObject {
+/// The loudness of the microphone now. Not observed: the wave reads it once for each screen frame.
+final class MicLevel {
     static let shared = MicLevel()
-    @Published private(set) var samples = [Float](repeating: 0, count: 28)
+    /// 0 (silence) to 1 (loud).
+    private(set) var target: Float = 0
 
-    /// `level` is 0 (silence) to 1 (loud).
-    func push(_ level: Float) {
-        samples.removeFirst()
-        samples.append(level)
-    }
-
-    func clear() { samples = [Float](repeating: 0, count: samples.count) }
+    func push(_ level: Float) { target = level }
+    func clear() { target = 0 }
 }
 
 extension AVAudioPCMBuffer {
@@ -29,28 +25,55 @@ extension AVAudioPCMBuffer {
 
 /// A darker area in the lower part of the talk button. Its top edge is the loudness over time, newest on the right.
 struct LevelWave: View {
-    @ObservedObject var level: MicLevel
+    let level: MicLevel
+    @State private var wave = Wave()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Drawing state. A class and not observed: it changes each frame, inside the drawing.
+    private final class Wave {
+        // Two more than the points on screen: one leaves on the left while one comes in on the right.
+        var samples = [CGFloat](repeating: 0, count: 14)
+        var value: CGFloat = 0
+        var shifted: Date?
+    }
 
     var body: some View {
-        GeometryReader { geo in
-            Path { path in
-                let samples = level.samples, step = geo.size.width / CGFloat(samples.count - 1)
+        TimelineView(.animation) { timeline in
+            Canvas { context, size in
+                // Up fast, down slow, like a level meter: no flicker between syllables.
+                let target = CGFloat(level.target)
+                wave.value += (target - wave.value) * (target > wave.value ? 0.3 : 0.07)
+                // The wave moves left by one point each 0.12 s. `phase` is how far it is between two points, so it moves each frame and not in steps.
+                let interval = 0.12
+                var shifted = wave.shifted ?? timeline.date
+                while timeline.date.timeIntervalSince(shifted) >= interval {
+                    wave.samples.removeFirst()
+                    wave.samples.append(wave.value)
+                    shifted += interval
+                }
+                wave.shifted = shifted
+                wave.samples[wave.samples.count - 1] = wave.value
+                if reduceMotion { wave.samples = wave.samples.map { _ in wave.value } }
+                let phase = CGFloat(timeline.date.timeIntervalSince(shifted) / interval)
+                let step = size.width / CGFloat(wave.samples.count - 3)
                 // Silence is a low flat line, so the button shows that the microphone is on.
-                func y(_ sample: Float) -> CGFloat { geo.size.height * (0.88 - 0.7 * CGFloat(sample)) }
-                path.move(to: CGPoint(x: 0, y: geo.size.height))
-                path.addLine(to: CGPoint(x: 0, y: y(samples[0])))
-                for index in 1..<samples.count {
+                func point(_ index: Int) -> CGPoint {
+                    CGPoint(x: (CGFloat(index) - 1 - phase) * step, y: size.height * (0.88 - 0.6 * wave.samples[index]))
+                }
+                var path = Path()
+                path.move(to: CGPoint(x: point(0).x, y: size.height))
+                path.addLine(to: point(0))
+                for index in 1..<wave.samples.count {
                     // A curve through the middle points, so the edge is a wave and not a saw.
-                    let last = CGPoint(x: CGFloat(index - 1) * step, y: y(samples[index - 1]))
-                    let next = CGPoint(x: CGFloat(index) * step, y: y(samples[index]))
+                    let last = point(index - 1), next = point(index)
                     path.addQuadCurve(to: CGPoint(x: (last.x + next.x) / 2, y: (last.y + next.y) / 2), control: last)
                 }
-                path.addLine(to: CGPoint(x: geo.size.width, y: y(samples[samples.count - 1])))
-                path.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height))
+                let end = point(wave.samples.count - 1)
+                path.addLine(to: end)
+                path.addLine(to: CGPoint(x: end.x, y: size.height))
                 path.closeSubpath()
+                context.fill(path, with: .color(.black.opacity(0.22)))
             }
-            .fill(.black.opacity(0.22))
         }
-        .animation(.linear(duration: 0.05), value: level.samples)
     }
 }
