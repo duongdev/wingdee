@@ -65,8 +65,8 @@ struct PadButton: Identifiable {
 extension PadButton {
     static let closeKeys = PadButton(id: "k:close", cap: "Close", name: "Close keyboard")
     /// The buttons of the keyboard view: the keys, with ids of their own so the remote can have the same key, plus what only this view has.
-    static let keys: [PadButton] = all.filter { $0.code != 0 || $0.id == "selectAll" }.map {
-        PadButton(id: "k:" + $0.id, cap: $0.cap, name: $0.name, code: $0.code, modifiers: $0.modifiers)
+    static let keys: [PadButton] = all.filter { $0.code != 0 || $0.system != nil || $0.id == "selectAll" }.map {
+        PadButton(id: "k:" + $0.id, cap: $0.cap, name: $0.name, code: $0.code, modifiers: $0.modifiers, system: $0.system, symbol: $0.symbol, once: $0.once)
     } + [
         PadButton(id: "k:cmd", cap: "⌘", name: "Command", latch: .command),
         PadButton(id: "k:ctrl", cap: "⌃", name: "Control", latch: .control),

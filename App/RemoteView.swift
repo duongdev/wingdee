@@ -138,7 +138,7 @@ struct RemoteView: View {
         }
         .onChange(of: keepAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         // Only while the remote is in use: the sensor turns the screen off when something is near it.
-        .onChange(of: voiceOn) { _, on in if !on { endTalk() } }
+        .onChange(of: voiceOn) { _, on in if !on { endTalk(); sendGesture.stop(); cancelSend() } }
         .onChange(of: pointOn) { _, on in if !on { stopPointing(click: false) } }
         .onChange(of: raiseToTalk && voiceOn && phase == .active && !editing, initial: true) { _, on in UIDevice.current.isProximityMonitoringEnabled = on }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.proximityStateDidChangeNotification)) { _ in
@@ -504,7 +504,7 @@ struct RemoteView: View {
     /// After a talk, a push of the phone with a sudden stop sends Enter. The person sets for how long: some read the text on the Mac first.
     /// It ends at the next talk, with the pointer, and when Enter is sent.
     private func watchForSend() {
-        guard pushToSend, remote.connected else { return }
+        guard pushToSend, voiceOn, remote.connected else { return }
         // Not at once: the move that takes the phone away from the mouth is not the gesture.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             guard !talking, !pointing, sending == nil else { return }

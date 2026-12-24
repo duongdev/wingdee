@@ -64,8 +64,9 @@ struct KeyboardPanel: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
         } else {
             RepeatButton { isRepeat in
+                if isRepeat, button.once { return }
                 if !isRepeat { heldModifiers = latched; latched = [] }
-                remote.send(.key(code: button.code, modifiers: heldModifiers.union(button.modifiers)))
+                remote.send(button.system.map { .system($0) } ?? .key(code: button.code, modifiers: heldModifiers.union(button.modifiers)))
             } label: { cap(button.cap, on: false) }
             .accessibilityLabel(button.name)
         }

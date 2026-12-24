@@ -15,7 +15,7 @@ struct Trackpad: UIViewRepresentable {
         view.isMultipleTouchEnabled = true
         // A touch stops the scroll glide at once.
         let c = context.coordinator
-        view.onTouch = { [remote, weak c] in remote.stopGlide(); c?.touchLanded() }
+        view.onTouch = { [remote, weak c] first in remote.stopGlide(); if first { c?.touchLanded() } }
         let move = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.move))
         move.maximumNumberOfTouches = 1
         let scroll = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.scroll))
@@ -31,6 +31,7 @@ struct Trackpad: UIViewRepresentable {
         pinch.delegate = c
         scroll.delegate = c
         c.pinchRecognizer = pinch
+        c.scrollRecognizer = scroll
         c.optional = [pinch]
         for direction: UISwipeGestureRecognizer.Direction in [.up, .down, .left, .right] {
             let swipe = UISwipeGestureRecognizer(target: c, action: #selector(Coordinator.swipe))
@@ -49,9 +50,10 @@ struct Trackpad: UIViewRepresentable {
 
     /// Sees each finger land without a gesture recognizer, so it cannot disturb the other gestures.
     final class PadView: UIView {
-        var onTouch: () -> Void = {}
+        /// True for the first finger of a touch sequence.
+        var onTouch: (Bool) -> Void = { _ in }
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            onTouch()
+            onTouch(event?.allTouches?.count == touches.count)
             super.touchesBegan(touches, with: event)
         }
         // Three-finger swipes are for the Mac here, not the undo and redo gestures of iOS.
@@ -64,6 +66,9 @@ struct Trackpad: UIViewRepresentable {
         /// The recognizers of the feature the user can turn off.
         var optional: [UIGestureRecognizer] = []
         weak var pinchRecognizer: UIPinchGestureRecognizer?
+        weak var scrollRecognizer: UIPanGestureRecognizer?
+        /// How far the scroll of this touch went. A scroll that just started can still become a pinch.
+        private var scrollTravel: CGFloat = 0
         private enum TwoFingers { case undecided, scroll, pinch }
         private var twoFingers = TwoFingers.undecided
         /// The distance between the fingers must change by this part before two fingers are a pinch. Set by feel.
@@ -88,11 +93,15 @@ struct Trackpad: UIViewRepresentable {
         func touchLanded() { twoFingers = .undecided }
 
         func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {
-            first === pinchRecognizer || second === pinchRecognizer
+            // Only this pair: a pinch must not act while one finger moves or drags.
+            (first === pinchRecognizer && second === scrollRecognizer) || (first === scrollRecognizer && second === pinchRecognizer)
         }
 
         @objc func pinch(_ pinch: UIPinchGestureRecognizer) {
-            guard pinch.state == .changed, twoFingers != .scroll else { return }
+            guard pinch.state == .changed else { return }
+            // Fingers far apart: the scroll starts before the distance changed much.
+            if twoFingers == .scroll, scrollTravel < 40, abs(pinch.scale - 1) > 0.2 { twoFingers = .pinch }
+            guard twoFingers != .scroll else { return }
             if twoFingers == .undecided {
                 guard abs(pinch.scale - 1) > pinchStart else { return }
                 twoFingers = .pinch
@@ -118,7 +127,10 @@ struct Trackpad: UIViewRepresentable {
 
         @objc func scroll(_ pan: UIPanGestureRecognizer) {
             if pan.state == .began, twoFingers == .undecided {
-                twoFingers = abs((pinchRecognizer?.scale ?? 1) - 1) > pinchStart && pinchRecognizer?.isEnabled == true ? .pinch : .scroll
+                // The scale of a pinch that does not run now is from an older touch.
+                let pinching = pinchRecognizer.map { $0.state == .began || $0.state == .changed } ?? false
+                twoFingers = pinching && abs((pinchRecognizer?.scale ?? 1) - 1) > pinchStart ? .pinch : .scroll
+                scrollTravel = 0
             }
             guard twoFingers != .pinch else { return }
             if pan.state == .began { remote.stopGlide() }
@@ -132,6 +144,7 @@ struct Trackpad: UIViewRepresentable {
             // 2 is the scroll gain, set by feel.
             remote.scroll(dx: t.x * 2, dy: t.y * 2)
             scrolled += abs(t.x) + abs(t.y)
+            scrollTravel += abs(t.x) + abs(t.y)
             if scrolled > 22 { scrolled = 0; Haptic.tick() }
         }
 

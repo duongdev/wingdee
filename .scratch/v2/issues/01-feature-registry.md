@@ -1,6 +1,6 @@
 # Feature registry and Features screen
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: none
 
 One list of the optional features of the app, in WingdeeKit: id (also the settings key), name, description, tier (free or pro), default, and the feature it needs. First entries: voice, air pointer, raise to talk, push to send. Settings gets a Features screen made from the list, with one switch per feature. A feature that is off is hidden on the remote, not greyed out. Each later slice adds its feature to this list.
