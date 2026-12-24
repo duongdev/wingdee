@@ -6,6 +6,10 @@ import WingdeeKit
 
 /// Sends the picture of the main display to one paired phone: capture, hardware HEVC, one TLS connection.
 /// The capture runs only while a phone is connected to this port.
+private struct CoverError: LocalizedError {
+    var errorDescription: String? { "the capture does not list the privacy cover" }
+}
+
 final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var listener: NWListener?
     private var viewer: NWConnection?
@@ -115,15 +119,20 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 // Before the first frame goes out, also when the phone asked for the Mac display as it is.
                 Brightness.dimAll(except: virtual?.id)
                 Cover.show()
-                // The cover must be in the list, so the capture can leave it out. Without that the phone gets black: then no cover.
+                // The cover must be in the list, so the capture can leave it out. If it is not, the phone would get black or the displays would show the session: no session then.
                 var covers: [SCWindow] = []
-                let ids = Cover.windowIDs
-                for _ in 0..<10 where covers.count < ids.count {
-                    covers = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false).windows.filter { ids.contains($0.windowID) }
-                    if covers.count < ids.count { try await Task.sleep(for: .milliseconds(100)) }
+                for _ in 0..<15 {
+                    let listed = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false).windows
+                    // A start that an end or a new size made old must not touch the cover.
+                    guard run == self.run, viewer != nil, stream == nil else { return }
+                    // Read again each time: a display that settles can change the cover windows.
+                    let ids = Cover.windowIDs
+                    covers = listed.filter { ids.contains($0.windowID) }
+                    if covers.count == ids.count { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                    guard run == self.run, viewer != nil, stream == nil else { return }
                 }
-                if covers.count < ids.count { Log.add("the capture does not list the cover: no cover in this session"); Cover.hide(); covers = [] }
-                guard run == self.run, viewer != nil, stream == nil else { return }
+                guard covers.count == Cover.windowIDs.count else { throw CoverError() }
                 let mode = CGDisplayCopyDisplayMode(display.displayID)
                 var width = mode?.pixelWidth ?? display.width, height = mode?.pixelHeight ?? display.height
                 // A real display can be very large. The virtual one already has the size the phone asked for.
