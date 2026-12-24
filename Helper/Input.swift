@@ -54,6 +54,23 @@ enum Input {
 
     static func releaseAll() {
         if let held { mouse(held, down: false) }
+        if magnifying { magnify(0, phase: 4) }
+    }
+
+    private static var magnifying = false
+
+    /// The zoom gesture of a real trackpad, so apps zoom smoothly at the cursor. Not public API: a gesture event (type 29) with the fields other tools use for it.
+    static func magnify(_ amount: Double, phase: Int) {
+        guard [1, 2, 4].contains(phase), let event = CGEvent(source: nil), let type = CGEventType(rawValue: 29),
+              let kind = CGEventField(rawValue: 110), let phaseField = CGEventField(rawValue: 132), let value = CGEventField(rawValue: 113) else { return }
+        // A change or an end with no begin confuses apps.
+        guard phase == 1 || magnifying else { return }
+        magnifying = phase != 4
+        event.type = type
+        event.setIntegerValueField(kind, value: 8)
+        event.setIntegerValueField(phaseField, value: Int64(phase))
+        event.setDoubleValueField(value, value: min(max(amount, -1), 1))
+        event.post(tap: .cgSessionEventTap)
     }
 
     static func scroll(dx: Int16, dy: Int16) {

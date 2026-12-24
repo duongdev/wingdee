@@ -99,6 +99,8 @@ public enum Command: Codable, Equatable {
     case cast(on: Bool)
     // shortcut: a helper older than this command drops it with no message; add a version to Hello when helpers ship outside source builds.
     case system(SystemKey)
+    /// A trackpad pinch. `phase`: 1 began, 2 changed, 4 ended. `amount` is the change of the zoom since the last message (0.1 is 10 % larger).
+    case magnify(amount: Double, phase: Int)
     /// Mac to phone, before it closes the connection: another phone controls this Mac.
     case busy
 }

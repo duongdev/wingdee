@@ -69,6 +69,8 @@ struct Trackpad: UIViewRepresentable {
         weak var scrollRecognizer: UIPanGestureRecognizer?
         /// How far the scroll of this touch went. A scroll that just started can still become a pinch.
         private var scrollTravel: CGFloat = 0
+        /// The Mac got the start of a zoom gesture and waits for its end.
+        private var zooming = false
         private enum TwoFingers { case undecided, scroll, pinch }
         private var twoFingers = TwoFingers.undecided
         /// The distance between the fingers must change by this part before two fingers are a pinch. Set by feel.
@@ -98,6 +100,10 @@ struct Trackpad: UIViewRepresentable {
         }
 
         @objc func pinch(_ pinch: UIPinchGestureRecognizer) {
+            if pinch.state == .ended || pinch.state == .cancelled || pinch.state == .failed {
+                if zooming { zooming = false; remote.send(.magnify(amount: 0, phase: 4)) }
+                return
+            }
             guard pinch.state == .changed else { return }
             // Fingers far apart: the scroll starts before the distance changed much.
             if twoFingers == .scroll, scrollTravel < 40, abs(pinch.scale - 1) > 0.2 { twoFingers = .pinch }
@@ -106,11 +112,16 @@ struct Trackpad: UIViewRepresentable {
                 guard abs(pinch.scale - 1) > pinchStart else { return }
                 twoFingers = .pinch
             }
-            // One zoom step of the Mac for each quarter the fingers move apart or together.
-            guard pinch.scale > 1.25 || pinch.scale < 0.8 else { return }
-            remote.send(.key(code: pinch.scale > 1 ? 24 : 27, modifiers: .command))
+            if !zooming {
+                zooming = true
+                // The distance the fingers moved before this was a pinch is not zoom.
+                pinch.scale = 1
+                remote.send(.magnify(amount: 0, phase: 1))
+                return
+            }
+            guard pinch.scale != 1 else { return }
+            remote.send(.magnify(amount: pinch.scale - 1, phase: 2))
             pinch.scale = 1
-            Haptic.tick()
         }
 
         @objc func swipe(_ swipe: UISwipeGestureRecognizer) {

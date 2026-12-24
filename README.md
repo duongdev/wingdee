@@ -22,7 +22,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 
 ## Features
 
-- **Trackpad.** Move, tap to click, two-finger tap for right click, press and hold to drag, two-finger scroll, pinch to zoom, and three-finger swipes for Mission Control and Spaces.
+- **Trackpad.** Move, tap to click, two-finger tap for right click, press and hold to drag, two-finger scroll, pinch to zoom (the real trackpad gesture), and three-finger swipes for Mission Control and Spaces.
 - **Air pointer.** Hold a button and turn your wrist to move the cursor, like a presentation remote. A stabilizer removes hand shake. Slide your thumb up on the button to lock the pointer on, and tap the button to stop. While it is locked, a tap on the trackpad is a click, and a phone that lies flat does not move the cursor.
 - **Scroll strip.** A tall strip for the thumb, with momentum that stops the moment you touch it again.
 - **Keyboard.** Text goes to the Mac as you type, with any iPhone keyboard or language. Arrow, modifier and quick keys repeat while held. Text is typed past an input method on the Mac (Vietnamese Telex, Pinyin), so it arrives as you wrote it.

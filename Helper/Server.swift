@@ -249,6 +249,7 @@ final class Server: ObservableObject {
                 self.sendHello()
             }
         case let .system(key): Input.system(key)
+        case let .magnify(amount, phase): Input.magnify(amount, phase: phase)
         case .hello, .busy: break
         }
     }
