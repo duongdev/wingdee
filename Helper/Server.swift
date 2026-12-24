@@ -30,12 +30,16 @@ final class Server: ObservableObject {
     var pairingLink: PairingLink { PairingLink(name: macName, key: key) }
 
     init() {
-        if let saved = Keychain.load("helper-key"), saved.count == 32 {
+        // After a failed write the Keychain can still hold a replaced key. Do not accept it again.
+        let stale = UserDefaults.standard.bool(forKey: "keyNotSaved")
+        if !stale, let saved = Keychain.load("helper-key"), saved.count == 32 {
             key = saved
         } else {
             let fresh = PairingLink.newKey()
-            keyNotSaved = !Keychain.save(fresh, account: "helper-key")
             key = fresh
+            let failed = !Keychain.save(fresh, account: "helper-key")
+            keyNotSaved = failed
+            UserDefaults.standard.set(failed, forKey: "keyNotSaved")
         }
         let stored = UserDefaults.standard.data(forKey: "modules").flatMap { try? JSONDecoder().decode([VoiceModule].self, from: $0) }
         modules = stored ?? VoiceModule.defaults
@@ -68,8 +72,13 @@ final class Server: ObservableObject {
     /// A new key makes every paired phone unable to connect.
     func resetKey() {
         key = PairingLink.newKey()
-        keyNotSaved = !Keychain.save(key, account: "helper-key")
+        storeKey()
         start()
+    }
+
+    private func storeKey() {
+        keyNotSaved = !Keychain.save(key, account: "helper-key")
+        UserDefaults.standard.set(keyNotSaved, forKey: "keyNotSaved")
     }
 
     func requestAccessibility() {
