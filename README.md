@@ -28,7 +28,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 - **Dictation.** A built-in voice module that needs nothing on the Mac: the iPhone turns your speech into text and types it on the Mac as you talk. The language is a setting in the app. Recognition stays on the iPhone when the language allows it; for other languages iOS sends the audio to Apple.
 - **One-hand layout.** All main controls sit in reach of the right thumb. The layout changes for a folded and an unfolded iPhone Duo.
 - **Your own buttons.** An edit mode on the remote, like the Home Screen: drag buttons between four places (above and below the trackpad, above and below the scroll strip), add or remove keys and shortcuts (copy, paste, undo, zoom in and out, and more), make a button wide, move the talk button, and drag the trackpad edge to change its height. The rows above and below the trackpad can have more lines: drag a button to the line you want.
-- **Raise to talk.** Bring the top of the iPhone to your mouth to talk, and move it away to stop. It uses the proximity sensor. This is a setting, off by default.
+- **Raise to talk.** Bring the top of the iPhone to your mouth to talk, and move it away to stop. It uses the proximity sensor, so the screen is off while you talk. Start and stop each have their own haptic pattern, and talk stops by itself after 10 seconds with no voice. This is a setting, off by default.
 - **Screen stays on.** The iPhone does not lock by itself while the remote is open. This is a setting.
 - **Cast button (experimental).** Starts or stops screen mirroring to an Apple TV that you select in the helper.
 - **Control Center button.** Opens the remote from Control Center or the Lock Screen.
@@ -126,7 +126,7 @@ To report a security problem, use GitHub's private vulnerability reporting on th
 cd WingdeeKit && swift test
 ```
 
-The tests cover the wire format, the pairing link, the typing delta, the dictation phrase buffer, the pointer filter, and a loopback TLS and DTLS connection. Gestures, haptics and audio have no automated tests. Check them on a real iPhone.
+The tests cover the wire format, the pairing link, the typing delta, the dictation phrase buffer, the pointer filter, and a loopback TLS and DTLS connection. Gestures, haptics, the proximity sensor and audio have no automated tests. Check them on a real iPhone.
 
 To read the log of both apps on the Mac:
 
@@ -142,6 +142,7 @@ To read the log of both apps on the Mac:
 - When one of several connected phones disconnects, the helper releases held buttons and ends an active talk for all phones.
 - Dictation types a phrase when it is finished (at a pause), not word by word.
 - Voice audio has no jitter buffer. On a weak Wi-Fi, lost or late packets are heard as cuts. The helper log shows the gaps of each talk.
+- Raise to talk needs the top of the iPhone near your mouth, and iOS reports the sensor only in portrait. The distance is fixed by the sensor; an app cannot change it.
 - English interface only.
 
 ## Contributing
