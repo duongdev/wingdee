@@ -51,6 +51,10 @@ struct RemoteView: View {
     @AppStorage("screenScale") private var screenScale = 1.5
     /// The room the picture has now.
     @State private var screenSlot = CGSize.zero
+    /// The Mac has the size of the picture. The stream starts after that, so the picture does not change shape at the start.
+    @State private var sizeSent = false
+    /// The Duo is half open, like a laptop.
+    @State private var halfOpen = false
     /// The reach value when a drag on the resize handle started.
     @State private var reachStart: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -183,10 +187,11 @@ struct RemoteView: View {
 
     /// The picture runs while the feature is on and the Mac offers it.
     private func watchScreen() {
-        guard screenSession, screenOn, remote.connected, let port = remote.hello?.screenPort, let host = remote.host, let key = remote.link?.key else {
+        guard screenSession, screenOn, remote.connected, sizeSent, let port = remote.hello?.screenPort, let host = remote.host, let key = remote.link?.key else {
             screen.stop()
             // The Mac went away or turned the picture off: back to the remote.
-            if screenSession { screenSession = false; sessionKeys = false }
+            if screenSession, !(screenOn && remote.connected && remote.hello?.screenPort != nil) { screenSession = false; sessionKeys = false }
+            if !screenSession { sizeSent = false }
             return
         }
         if !screen.running { screen.start(host: host, port: port, key: key) }
@@ -213,7 +218,7 @@ struct RemoteView: View {
                 endButton.frame(height: 52)
             }
             // Clear of the camera: at the top of the column, or at its bottom when the folded phone is turned one way.
-            .padding(.top, inColumn ? 84 : 0).padding(.bottom, inColumn && landscape ? 84 : 0)
+            .padding(.top, inColumn ? 84 : 0).padding(.bottom, inColumn && landscape ? 84 : landscape ? 16 : 0)
             HStack(spacing: 8) {
                 if lead { column.frame(width: geo.safeAreaInsets.leading - 14) }
                 if landscape {
@@ -224,9 +229,12 @@ struct RemoteView: View {
                         if sessionKeys { keys.padding(8).background(Theme.ground.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                     }
                 } else {
-                    VStack(spacing: 8) {
+                    // Half open like a laptop: the picture ends at the fold and the trackpad starts after it.
+                    let laptop = halfOpen && !inColumn
+                    let fold = (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) / 2 - geo.safeAreaInsets.top
+                    VStack(spacing: laptop ? 16 : 8) {
                         // The picture gets a fixed part, so the Mac can make a screen of that shape. The rest is the trackpad.
-                        picture.frame(maxWidth: .infinity).frame(height: (geo.size.height * 0.46).rounded())
+                        picture.frame(maxWidth: .infinity).frame(height: laptop ? fold - 6 - 8 : (geo.size.height * 0.6).rounded())
                             .onGeometryChange(for: CGSize.self) { $0.size } action: { screenSlot = $0 }
                         if sessionKeys {
                             keys.frame(maxHeight: .infinity, alignment: .top)
@@ -244,7 +252,10 @@ struct RemoteView: View {
                 if trail { column.frame(width: geo.safeAreaInsets.trailing - 14) } else if !lead && landscape { column.frame(width: 64) }
             }
             .buttonStyle(.plain)
-            .padding(.leading, lead ? 8 : 6).padding(.trailing, trail ? 8 : 6).padding(.vertical, 6)
+            .padding(.leading, lead ? 8 : 6).padding(.trailing, trail ? 8 : 6).padding(.vertical, landscape ? 4 : 6)
+            // Turned, the picture also uses the strip of the home bar. The bar hides by itself. ignoresSafeArea did not grow the row here, so the height is set.
+            .frame(height: landscape ? geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom : nil)
+            .offset(y: landscape ? -geo.safeAreaInsets.top : 0)
             .ignoresSafeArea(.container, edges: lead ? .leading : trail ? .trailing : [])
         }
         .background(Theme.ground.ignoresSafeArea())
@@ -252,12 +263,18 @@ struct RemoteView: View {
         // The time and Wi-Fi go away. The system still keeps its column on a Duo, so the buttons use it.
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        // The first swipe from the bottom only shows the home bar, so a move on the picture does not leave the app.
+        .defersSystemGestures(on: .bottom)
+        .modifier(HingeWatch(halfOpen: $halfOpen))
         // After the layout is still for a moment (a fold or a turn passes many sizes), ask the Mac for a screen of this shape.
         .task(id: "\(screenSlot) \(screenScale)") {
             guard screenSlot.width > 100, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
             // A Mac desktop under 800 points wide is too small to use, so a small room gets more Mac points for each phone point.
             let scale = screenScale == 0 ? 0 : max(screenScale, 800 / screenSlot.width)
             remote.send(.screenSize(width: Int(screenSlot.width * scale), height: Int(screenSlot.height * scale)))
+            Log.add("screen room \(Int(screenSlot.width)) x \(Int(screenSlot.height)), asked \(Int(screenSlot.width * scale)) x \(Int(screenSlot.height * scale))")
+            sizeSent = true
+            watchScreen()
         }
     }
 
@@ -736,5 +753,18 @@ private struct Waveform: View {
             }
         }
         .onAppear { up = true }
+    }
+}
+
+/// Tells if the Duo is half open, like a laptop. The hinge API starts with iOS 27.1.
+private struct HingeWatch: ViewModifier {
+    @Binding var halfOpen: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.onHingeChange { _, new in halfOpen = new.hinge?.status == .partiallyOpen }
+        } else {
+            content
+        }
     }
 }

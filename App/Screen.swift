@@ -60,6 +60,7 @@ final class ScreenStream: ObservableObject {
             format = made
             let size = CMVideoFormatDescriptionGetDimensions(made)
             if size.height > 0 { aspect = CGFloat(size.width) / CGFloat(size.height) }
+            Log.add("screen picture \(size.width) x \(size.height)")
         }
         let renderer = layer.sampleBufferRenderer
         if renderer.status == .failed {

@@ -12,4 +12,5 @@ Done when the picture fills the screen area of the phone with no bars in the thr
 - The phone sends the room of the picture times a factor (`screenSize`): 1.0 larger text, 1.5 default (one Mac pixel for one phone pixel), 2.0 more space, 0 the Mac display as it is. A room under 800 Mac points wide gets a larger factor.
 - The helper makes the display, selects the exact HiDPI mode (the system also lists standard sizes, and the first HiDPI mode was 800 x 600), and sets the real displays to mirror it with a for-this-app-only configuration. The system undoes that if the helper stops.
 - Checked on the built-in display, folded upright: 800 x 632 at 2x, the picture fills its room, and the display was back at 3024 x 1964 with mirror off after End.
-- Not checked: the other postures, a change of posture in a session, the Studio Display, the lid closed with no display, and where the windows are after a session.
+- Checked in the simulator with posture changes in one session: folded upright, folded turned (586 x 458 room, full height), unfolded upright (picture 60 % of the height), unfolded turned (867 x 661, full screen), half open upright (picture ends at the fold). The Mac display followed each change.
+- Not checked: the Studio Display, the lid closed with no display, and where the windows are after a session.
