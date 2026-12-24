@@ -1,0 +1,123 @@
+import Foundation
+
+public let wingdeeService = "_wingdee._tcp"
+
+/// Unreliable messages. Loss is acceptable, order is not guaranteed.
+public enum Datagram: Equatable {
+    case move(dx: Int16, dy: Int16)
+    case scroll(dx: Int16, dy: Int16)
+    case ping(UInt32)
+    case pong(UInt32)
+    /// 16 kHz mono Int16 little-endian PCM.
+    case audio(Data)
+
+    public func encoded() -> Data {
+        var out = Data()
+        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.bigEndian) { out.append(contentsOf: $0) } }
+        switch self {
+        case let .move(dx, dy): out.append(1); put(dx); put(dy)
+        case let .scroll(dx, dy): out.append(2); put(dx); put(dy)
+        case let .ping(id): out.append(3); put(id)
+        case let .pong(id): out.append(4); put(id)
+        case let .audio(pcm): out.append(5); out.append(pcm)
+        }
+        return out
+    }
+
+    public init?(_ data: Data) {
+        guard let type = data.first else { return nil }
+        let body = data.dropFirst()
+        func int<T: FixedWidthInteger>(_ offset: Int) -> T? {
+            let size = MemoryLayout<T>.size
+            guard body.count >= offset + size else { return nil }
+            return body.dropFirst(offset).prefix(size).reduce(T.zero) { ($0 << 8) | T(truncatingIfNeeded: $1) }
+        }
+        switch type {
+        case 1: guard body.count == 4, let dx: Int16 = int(0), let dy: Int16 = int(2) else { return nil }; self = .move(dx: dx, dy: dy)
+        case 2: guard body.count == 4, let dx: Int16 = int(0), let dy: Int16 = int(2) else { return nil }; self = .scroll(dx: dx, dy: dy)
+        case 3: guard body.count == 4, let id: UInt32 = int(0) else { return nil }; self = .ping(id)
+        case 4: guard body.count == 4, let id: UInt32 = int(0) else { return nil }; self = .pong(id)
+        case 5: self = .audio(Data(body))
+        default: return nil
+        }
+    }
+}
+
+public enum MouseButton: String, Codable { case left, right }
+
+public struct Modifiers: OptionSet, Codable, Hashable {
+    public let rawValue: UInt8
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static let command = Modifiers(rawValue: 1)
+    public static let shift = Modifiers(rawValue: 2)
+    public static let option = Modifiers(rawValue: 4)
+    public static let control = Modifiers(rawValue: 8)
+}
+
+public struct VoiceModuleInfo: Codable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var hold: Bool
+    public var usesMic: Bool
+    public var canCancel: Bool
+    public init(id: String, name: String, hold: Bool, usesMic: Bool, canCancel: Bool) {
+        self.id = id; self.name = name; self.hold = hold; self.usesMic = usesMic; self.canCancel = canCancel
+    }
+}
+
+public struct Hello: Codable, Equatable {
+    public var name: String
+    public var udpPort: UInt16
+    public var modules: [VoiceModuleInfo]
+    public var canCast: Bool
+    public var casting: Bool
+    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool) {
+        self.name = name; self.udpPort = udpPort; self.modules = modules; self.canCast = canCast; self.casting = casting
+    }
+}
+
+/// Reliable, ordered messages.
+public enum Command: Codable, Equatable {
+    // Mac to phone
+    case hello(Hello)
+    // Phone to Mac
+    case mouse(button: MouseButton, down: Bool)
+    case text(String)
+    /// A macOS virtual key code with modifiers.
+    case key(code: UInt16, modifiers: Modifiers)
+    case voice(id: String, on: Bool)
+    case voiceCancel(id: String)
+    case cast
+}
+
+public enum Frame {
+    public static let maxLength = 1 << 20
+
+    public static func encode(_ payload: Data) -> Data {
+        var out = Data()
+        withUnsafeBytes(of: UInt32(payload.count).bigEndian) { out.append(contentsOf: $0) }
+        out.append(payload)
+        return out
+    }
+}
+
+public struct FrameError: Error {}
+
+/// Splits a byte stream into length-prefixed frames.
+public struct FrameReader {
+    private var buffer = Data()
+    public init() {}
+
+    public mutating func push(_ data: Data) throws -> [Data] {
+        buffer.append(data)
+        var frames: [Data] = []
+        while buffer.count >= 4 {
+            let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+            guard length <= Frame.maxLength else { throw FrameError() }
+            guard buffer.count >= 4 + length else { break }
+            frames.append(Data(buffer.dropFirst(4).prefix(length)))
+            buffer = Data(buffer.dropFirst(4 + length))
+        }
+        return frames
+    }
+}
