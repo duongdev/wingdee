@@ -9,6 +9,8 @@ import WingdeeKit
 final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var listener: NWListener?
     private var viewer: NWConnection?
+    /// Connections whose handshake is not complete. A stop must close them too, or one could get the picture after the switch went off.
+    private var pending: [ObjectIdentifier: NWConnection] = [:]
     private var stream: SCStream?
     /// Frames given to the connection that it has not sent yet. Main queue.
     private var waiting = 0
@@ -26,12 +28,15 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         stop()
         guard let listener = try? NWListener(using: Secure.parameters(key: key, udp: false)) else { Log.add("screen listener did not start"); return }
         listener.stateUpdateHandler = { if case .ready = $0 { ready() } }
-        listener.newConnectionHandler = { [weak self] connection in
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
+            guard let self, let listener, self.listener === listener else { connection.cancel(); return }
+            self.pending[ObjectIdentifier(connection)] = connection
             connection.stateUpdateHandler = { [weak self, weak connection] state in
                 guard let self, let connection else { return }
                 switch state {
                 case .ready:
                     // Only a phone with the pairing key gets here. The newest one gets the picture.
+                    guard self.pending.removeValue(forKey: ObjectIdentifier(connection)) != nil else { connection.cancel(); return }
                     Log.add("screen viewer connected")
                     self.viewer?.cancel()
                     self.viewer = connection
@@ -40,6 +45,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     self.capture()
                     self.watch(connection)
                 case .failed, .cancelled:
+                    self.pending[ObjectIdentifier(connection)] = nil
                     if self.viewer === connection { Log.add("screen viewer left"); self.viewer = nil; self.endCapture() }
                 default: break
                 }
@@ -47,7 +53,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
             connection.start(queue: .main)
             // No handshake in 5 seconds: wrong key, or not Wingdee.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak connection] in
-                if let connection, connection.state != .ready, self?.viewer !== connection { connection.cancel() }
+                if let connection, self?.pending.removeValue(forKey: ObjectIdentifier(connection)) != nil { connection.cancel() }
             }
         }
         listener.start(queue: .main)
@@ -56,6 +62,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stop() {
         listener?.cancel(); listener = nil
+        pending.values.forEach { $0.cancel() }
+        pending = [:]
         viewer?.cancel(); viewer = nil
         endCapture()
     }
