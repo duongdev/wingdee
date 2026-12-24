@@ -43,6 +43,17 @@ struct SettingsView: View {
                 Text("An action is a shortcut (ctrl+space), a sequence (esc esc) or a URL (spokenly://start). While you talk with “Phone microphone” on, the Mac input changes to BlackHole. After that, your usual microphone comes back.")
             }
             Section {
+                Toggle("Allow remote desktop", isOn: $server.remoteDesktop)
+                if server.remoteDesktop && !server.screenAllowed {
+                    Label("Allow Screen Recording for Wingdee Helper in System Settings, then start the helper again.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Button("Open Screen Recording settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(url) }
+                    }
+                }
+            } footer: {
+                Text("Your paired iPhone can see the screen of this Mac, at home and over Tailscale. Only a phone with the pairing key can connect.")
+            }
+            Section {
                 Picker("Apple TV for the Cast button", selection: $server.castTarget) {
                     Text("None (hide Cast)").tag("")
                     ForEach(Set(appleTVs + [server.castTarget]).filter { !$0.isEmpty }.sorted(), id: \.self) { Text($0).tag($0) }

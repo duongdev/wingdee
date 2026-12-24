@@ -19,6 +19,10 @@ final class Remote: ObservableObject {
 
     private var browser: NWBrowser?
     private var commands: CommandChannel?
+    /// The address of the connected Mac, for the other connections to it.
+    var host: NWEndpoint.Host? {
+        if case let .hostPort(host, _) = commands?.connection.currentPath?.remoteEndpoint { host } else { nil }
+    }
     private var datagrams: DatagramChannel?
     private var pingTimer: Timer?
     private var pings: [UInt32: Date] = [:]

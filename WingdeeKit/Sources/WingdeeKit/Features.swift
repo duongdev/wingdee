@@ -36,7 +36,11 @@ public enum Features {
         id: "trackpadGestures", name: "Pinch and three-finger swipes",
         about: "On the trackpad: pinch to zoom, swipe up with three fingers for Mission Control, down for the windows of the app, and left or right to change the Space. The swipes use the standard Mission Control shortcuts of the Mac.")
 
-    public static let all = [voice, airPointer, raiseToTalk, pushToSend, trackpadGestures]
+    public static let screen = Feature(
+        id: "screen", name: "Mac screen",
+        about: "Shows the screen of the Mac above the trackpad. On the Mac, turn on Allow remote desktop in the Wingdee Helper settings.", standard: false)
+
+    public static let all = [voice, airPointer, raiseToTalk, pushToSend, trackpadGestures, screen]
 
     public static func feature(_ id: String?) -> Feature? { all.first { $0.id == id } }
 

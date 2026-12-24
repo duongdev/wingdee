@@ -14,6 +14,13 @@ final class Server: ObservableObject {
     @Published var modules: [VoiceModule] { didSet { save(); sendHello() } }
     @Published var castTarget: String { didSet { UserDefaults.standard.set(castTarget, forKey: "castTarget"); sendHello() } }
 
+    /// Off until the owner turns it on: a paired phone can then see the screen.
+    @Published var remoteDesktop = UserDefaults.standard.bool(forKey: "remoteDesktop") {
+        didSet { UserDefaults.standard.set(remoteDesktop, forKey: "remoteDesktop"); startScreen() }
+    }
+    var screenAllowed: Bool { ScreenServer.allowed }
+    private let screen = ScreenServer()
+
     private var tcp: NWListener?
     private var udp: NWListener?
     /// Every paired device that is connected now. All of them can control the Mac.
@@ -122,7 +129,9 @@ final class Server: ObservableObject {
         pending = [:]
         tcp?.cancel(); udp?.cancel()
         // The same port after each start: a phone that is away knows only the last port it saw.
-        let saved = NWEndpoint.Port(rawValue: UInt16(clamping: UserDefaults.standard.integer(forKey: "tcpPort")))
+        let number = UserDefaults.standard.integer(forKey: "tcpPort")
+        // Port 0 means any port, so it must not count as a saved one.
+        let saved = (1...65535).contains(number) ? NWEndpoint.Port(rawValue: UInt16(number)) : nil
         guard let udp = try? NWListener(using: Secure.parameters(key: key, udp: true)),
               let tcp = saved.flatMap({ try? NWListener(using: Secure.parameters(key: key, udp: false), on: $0) }) ?? (try? NWListener(using: Secure.parameters(key: key, udp: false))) else {
             Log.add("listeners did not start")
@@ -186,6 +195,18 @@ final class Server: ObservableObject {
         }
         udp.start(queue: .main)
         tcp.start(queue: .main)
+        startScreen()
+    }
+
+    private func startScreen() {
+        if remoteDesktop {
+            // Shows the system prompt one time. After that the user must allow it in System Settings.
+            if !ScreenServer.allowed { CGRequestScreenCaptureAccess() }
+            screen.start(key: key) { [weak self] in self?.sendHello() }
+        } else {
+            screen.stop()
+            sendHello()
+        }
     }
 
     /// Keeps a connection until its handshake completes, for 5 seconds at most.
@@ -220,7 +241,7 @@ final class Server: ObservableObject {
     func sendHello() {
         guard let port = udp?.port?.rawValue else { return }
         let away = Tailscale.address(in: Tailscale.localAddresses()).flatMap { address in tcp?.port.map { "\(address):\($0.rawValue)" } }
-        let hello = Command.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded, away: away))
+        let hello = Command.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded, away: away, screenPort: remoteDesktop && screenAllowed ? screen.port : nil))
         clients.values.forEach { $0.send(hello) }
     }
 

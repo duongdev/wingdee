@@ -1,0 +1,191 @@
+import AppKit
+import Network
+import ScreenCaptureKit
+import VideoToolbox
+import WingdeeKit
+
+/// Sends the picture of the main display to one paired phone: capture, hardware HEVC, one TLS connection.
+/// The capture runs only while a phone is connected to this port.
+final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
+    private var listener: NWListener?
+    private var viewer: NWConnection?
+    private var stream: SCStream?
+    /// Frames given to the connection that it has not sent yet. Main queue.
+    private var waiting = 0
+    /// The phone is late: frames are thrown away until a key frame can go out. Main queue.
+    private var dropping = false
+    // Capture queue.
+    private var encoder: VTCompressionSession?
+    private var wantKey = true
+    private let queue = DispatchQueue(label: "dev.duong.wingdee.screen")
+
+    var port: UInt16? { listener?.port?.rawValue }
+    static var allowed: Bool { CGPreflightScreenCaptureAccess() }
+
+    func start(key: Data, ready: @escaping () -> Void) {
+        stop()
+        guard let listener = try? NWListener(using: Secure.parameters(key: key, udp: false)) else { Log.add("screen listener did not start"); return }
+        listener.stateUpdateHandler = { if case .ready = $0 { ready() } }
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.stateUpdateHandler = { [weak self, weak connection] state in
+                guard let self, let connection else { return }
+                switch state {
+                case .ready:
+                    // Only a phone with the pairing key gets here. The newest one gets the picture.
+                    Log.add("screen viewer connected")
+                    self.viewer?.cancel()
+                    self.viewer = connection
+                    self.waiting = 0
+                    self.dropping = false
+                    self.capture()
+                    self.watch(connection)
+                case .failed, .cancelled:
+                    if self.viewer === connection { Log.add("screen viewer left"); self.viewer = nil; self.endCapture() }
+                default: break
+                }
+            }
+            connection.start(queue: .main)
+            // No handshake in 5 seconds: wrong key, or not Wingdee.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak connection] in
+                if let connection, connection.state != .ready, self?.viewer !== connection { connection.cancel() }
+            }
+        }
+        listener.start(queue: .main)
+        self.listener = listener
+    }
+
+    func stop() {
+        listener?.cancel(); listener = nil
+        viewer?.cancel(); viewer = nil
+        endCapture()
+    }
+
+    /// The phone sends nothing. A receive that ends means it left.
+    private func watch(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self, weak connection] _, _, isComplete, error in
+            guard let connection else { return }
+            if isComplete || error != nil { connection.cancel() } else { self?.watch(connection) }
+        }
+    }
+
+    private func capture() {
+        guard stream == nil else { queue.async { self.wantKey = true }; return }
+        Task { @MainActor in
+            do {
+                let content = try await SCShareableContent.current
+                guard viewer != nil, stream == nil, let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else { return }
+                let mode = CGDisplayCopyDisplayMode(display.displayID)
+                var width = mode?.pixelWidth ?? display.width, height = mode?.pixelHeight ?? display.height
+                // shortcut: a large display is sent at 2560 points wide at most; the virtual display of slice 04 gives the size of the phone.
+                if width > 2560 { height = height * 2560 / width / 2 * 2; width = 2560 }
+                let config = SCStreamConfiguration()
+                config.width = width
+                config.height = height
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+                config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                config.showsCursor = true
+                config.queueDepth = 3
+                let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: self)
+                try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+                self.stream = stream
+                try await stream.startCapture()
+                Log.add("screen capture started, \(width) x \(height)")
+            } catch {
+                Log.add("screen capture did not start: \(error.localizedDescription)")
+                stream = nil
+                viewer?.cancel()
+            }
+        }
+    }
+
+    private func endCapture() {
+        guard let stream else { return }
+        self.stream = nil
+        stream.stopCapture { _ in }
+        queue.async {
+            if let encoder = self.encoder { VTCompressionSessionInvalidate(encoder) }
+            self.encoder = nil
+            self.wantKey = true
+        }
+        Log.add("screen capture stopped")
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        DispatchQueue.main.async {
+            Log.add("screen capture stopped by the system: \(error.localizedDescription)")
+            if self.stream === stream { self.stream = nil; self.viewer?.cancel() }
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        // A frame with no picture says only that nothing changed.
+        guard type == .screen, let image = sample.imageBuffer else { return }
+        if encoder == nil { encoder = Self.makeEncoder(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image)) }
+        guard let encoder else { return }
+        let properties = wantKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
+        wantKey = false
+        let capturedAt = Date().timeIntervalSince1970
+        VTCompressionSessionEncodeFrame(encoder, imageBuffer: image, presentationTimeStamp: sample.presentationTimeStamp, duration: .invalid, frameProperties: properties, infoFlagsOut: nil) { [weak self] status, _, encoded in
+            guard status == noErr, let encoded, let frame = Self.frame(from: encoded, capturedAt: capturedAt) else { return }
+            DispatchQueue.main.async { self?.send(frame) }
+        }
+    }
+
+    private func send(_ frame: VideoFrame) {
+        guard let viewer else { return }
+        // A frame needs the one before it. After one is thrown away, only a key frame can follow.
+        if waiting > 4 { dropping = true }
+        if dropping {
+            guard frame.key, waiting <= 1 else { queue.async { self.wantKey = true }; return }
+            dropping = false
+        }
+        waiting += 1
+        viewer.send(content: VideoFrameReader.packet(frame), completion: .contentProcessed { [weak self, weak viewer] _ in
+            if let self, self.viewer === viewer { self.waiting -= 1 }
+        })
+    }
+
+    private static func makeEncoder(width: Int, height: Int) -> VTCompressionSession? {
+        var session: VTCompressionSession?
+        // Low-latency rate control gives one frame out for one frame in, with no wait.
+        let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
+        for specification in [lowLatency, nil] where session == nil {
+            // shortcut: HEVC only; every Apple silicon Mac encodes it. Add H.264 for an Intel Mac that does not.
+            VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_HEVC, encoderSpecification: specification,
+                                       imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+        }
+        guard let session else { Log.add("the screen encoder did not start"); return nil }
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_HEVC_Main_AutoLevel)
+        // shortcut: one bit rate for all paths; slice 08 adapts it to a slow path.
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: 10_000_000 as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 60 as CFNumber)
+        // Key frames are large. They go out only at the start and after a drop.
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 36000 as CFNumber)
+        VTCompressionSessionPrepareToEncodeFrames(session)
+        return session
+    }
+
+    private static func frame(from sample: CMSampleBuffer, capturedAt: Double) -> VideoFrame? {
+        guard let block = sample.dataBuffer, let format = sample.formatDescription else { return nil }
+        let attachments = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]])?.first
+        let key = !(attachments?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
+        var sets: [Data] = []
+        if key {
+            var count = 0
+            CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
+            for index in 0..<count {
+                var pointer: UnsafePointer<UInt8>?
+                var size = 0
+                guard CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format, parameterSetIndex: index, parameterSetPointerOut: &pointer, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                      let pointer else { return nil }
+                sets.append(Data(bytes: pointer, count: size))
+            }
+        }
+        var data = Data(count: CMBlockBufferGetDataLength(block))
+        let copied = data.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+        guard copied == noErr, !data.isEmpty else { return nil }
+        return VideoFrame(key: key, capturedAt: capturedAt, parameterSets: sets, data: data)
+    }
+}

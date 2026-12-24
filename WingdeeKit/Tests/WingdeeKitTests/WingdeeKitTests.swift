@@ -247,3 +247,19 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(Tailscale.address(in: ["100.63.0.1", "100.128.0.1", "10.0.0.2"]) == nil)
     #expect(Tailscale.address(in: []) == nil)
 }
+
+@Test func videoFramesRoundTrip() {
+    let key = VideoFrame(key: true, capturedAt: 1_798_000_000.25, parameterSets: [Data([1, 2]), Data(), Data([3])], data: Data([0, 0, 0, 1, 9]))
+    let delta = VideoFrame(key: false, capturedAt: 2, parameterSets: [], data: Data())
+    #expect(VideoFrame(key.encoded()) == key)
+    #expect(VideoFrame(delta.encoded()) == delta)
+    #expect(VideoFrame(Data([1, 2, 3])) == nil)
+    // A parameter set that is longer than the rest of the frame.
+    #expect(VideoFrame(Data([1] + [UInt8](repeating: 0, count: 8) + [1, 0, 9, 1])) == nil)
+
+    var reader = VideoFrameReader()
+    let stream = VideoFrameReader.packet(key) + VideoFrameReader.packet(delta)
+    #expect(reader.push(stream.prefix(7)) == [])
+    #expect(reader.push(stream.dropFirst(7)) == [key, delta])
+    #expect(reader.push(Data([0xFF, 0xFF, 0xFF, 0xFF])) == nil)
+}

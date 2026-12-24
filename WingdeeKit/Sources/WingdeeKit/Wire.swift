@@ -77,9 +77,11 @@ public struct Hello: Codable, Equatable {
     public var micReady: Bool
     /// Where the phone finds this Mac when it is not on the same network: "address:port" on Tailscale. Nil when the Mac has no Tailscale.
     public var away: String?
-    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool, inputAllowed: Bool, micReady: Bool, away: String? = nil) {
+    /// The port that sends the picture of the Mac screen. Nil when remote desktop is off on the Mac.
+    public var screenPort: UInt16?
+    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool, inputAllowed: Bool, micReady: Bool, away: String? = nil, screenPort: UInt16? = nil) {
         self.name = name; self.udpPort = udpPort; self.modules = modules; self.canCast = canCast; self.casting = casting
-        self.inputAllowed = inputAllowed; self.micReady = micReady; self.away = away
+        self.inputAllowed = inputAllowed; self.micReady = micReady; self.away = away; self.screenPort = screenPort
     }
 }
 

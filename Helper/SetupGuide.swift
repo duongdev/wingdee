@@ -11,7 +11,7 @@ struct SetupGuide: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Set up Wingdee Helper").font(.title2.bold())
-                Text("Do steps 1 to 3. Steps 4 and 5 are optional. This window updates as you go.")
+                Text("Do steps 1 to 3. Steps 4 to 6 are optional. This window updates as you go.")
                     .foregroundStyle(.secondary)
             }
             step(1, "Allow Accessibility", done: server.accessibility,
@@ -42,6 +42,10 @@ struct SetupGuide: View {
             }
             step(5, "Optional: Cast to Apple TV", done: !server.castTarget.isEmpty,
                  "Select your Apple TV one time. Then the Cast button on the iPhone starts screen mirroring.") {
+                Button("Open Settings") { openWindow(id: "settings") }
+            }
+            step(6, "Optional: remote desktop", done: server.remoteDesktop && server.screenAllowed,
+                 "See the screen of this Mac on the iPhone. Turn on Allow remote desktop in Settings, then allow Screen Recording for Wingdee Helper.") {
                 Button("Open Settings") { openWindow(id: "settings") }
             }
             HStack {

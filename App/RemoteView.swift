@@ -42,6 +42,8 @@ struct RemoteView: View {
     /// The trackpad covers the whole screen.
     @State private var padFull = false
     @Namespace private var padSpace
+    @AppStorage("screen") private var screenOn = false
+    @StateObject private var screen = ScreenStream()
     /// The reach value when a drag on the resize handle started.
     @State private var reachStart: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,7 +92,14 @@ struct RemoteView: View {
                         if !compact && !wide { KeyboardPanel(remote: remote, layout: layout, editing: editing, autofocus: false) }
                         // Everything the thumb must reach is in the lower part. The top is only for reading.
                         VStack(spacing: 8) {
-                            Spacer(minLength: 0)
+                            if screen.running {
+                                ScreenView(stream: screen)
+                                    .aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else {
+                                Spacer(minLength: 0)
+                            }
                             // Above the keys, so the keys do not move when a message comes and goes.
                             if status != nil { statusLine }
                             if editing || !shown(layout[.quick], keyboard: compact).isEmpty { padRow(.quick, height: 44, keyboard: compact) }
@@ -134,6 +143,7 @@ struct RemoteView: View {
                 }
             }
         }
+        .onChange(of: "\(screenOn) \(remote.hello?.screenPort ?? 0) \(remote.connected)", initial: true) { watchScreen() }
         // Above the full screen trackpad: the countdown must always show.
         .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }
         .sheet(isPresented: $showSettings) {
@@ -169,6 +179,12 @@ struct RemoteView: View {
     }
 
     // MARK: Parts
+
+    /// The picture runs while the feature is on and the Mac offers it.
+    private func watchScreen() {
+        guard screenOn, remote.connected, let port = remote.hello?.screenPort, let host = remote.host, let key = remote.link?.key else { screen.stop(); return }
+        if !screen.running { screen.start(host: host, port: port, key: key) }
+    }
 
     private var header: some View {
         HStack(spacing: 8) {
@@ -228,14 +244,14 @@ struct RemoteView: View {
             } else {
                 VStack(spacing: 10) {
                     Text("Trackpad").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text.opacity(0.8))
-                    Text("Move with one finger. Tap to click.\nPress and hold to drag.")
+                    Text("Move with one finger. Tap to click.\nTap, then move, to drag.")
                         .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 }
                 .accessibilityHidden(true)
             }
             Trackpad(remote: remote)
                 .accessibilityLabel("Trackpad")
-                .accessibilityHint("Move with one finger. Tap to click. Press and hold to drag.")
+                .accessibilityHint("Move with one finger. Tap to click. Tap, then move, to drag.")
                 .accessibilityAction(named: "Click") { remote.click(.left) }
                 .accessibilityAction(named: "Right click") { remote.click(.right) }
         }
