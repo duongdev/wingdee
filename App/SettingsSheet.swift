@@ -10,6 +10,7 @@ struct SettingsSheet: View {
     @AppStorage("screen") private var screenOn = false
     @AppStorage("screenScale") private var screenScale = 1.5
     @AppStorage("screenSound") private var screenSound = true
+    @AppStorage("screenFast") private var screenFast = false
     @State private var password = ""
     @State private var passwordSaved = MacPassword.saved
     @State private var passwordFailed = false
@@ -44,6 +45,7 @@ struct SettingsSheet: View {
                             Text("The Mac display as it is").tag(0.0)
                         }
                         Toggle("Play the Mac sound on this iPhone", isOn: $screenSound)
+                        Toggle("Up to 120 frames each second", isOn: $screenFast)
                     } header: {
                         Text("Mac screen")
                     } footer: {

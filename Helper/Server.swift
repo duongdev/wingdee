@@ -335,6 +335,7 @@ final class Server: ObservableObject {
         case let .unlock(password): unlock(password)
         case let .screenSound(on): screen.setSound(on)
         case let .screenLag(ms): screen.setLag(ms)
+        case let .screenFrames(frames): screen.setMaxFrames(frames)
         case .hello, .busy: break
         }
     }

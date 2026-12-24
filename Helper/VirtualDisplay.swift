@@ -12,7 +12,7 @@ final class VirtualDisplay {
     private let width: Int, height: Int
 
     /// `points` is the size of the Mac desktop. It is drawn at two pixels for each point.
-    init?(points: CGSize) {
+    init?(points: CGSize, refreshRate: Int) {
         let width = Int(points.width), height = Int(points.height)
         let descriptor = CGVirtualDisplayDescriptor()
         descriptor.queue = .main
@@ -27,7 +27,7 @@ final class VirtualDisplay {
         guard let display = CGVirtualDisplay(descriptor: descriptor) else { return nil }
         let settings = CGVirtualDisplaySettings()
         settings.hiDPI = 1
-        settings.modes = [CGVirtualDisplayMode(width: UInt(width), height: UInt(height), refreshRate: 60)]
+        settings.modes = [CGVirtualDisplayMode(width: UInt(width), height: UInt(height), refreshRate: CGFloat(refreshRate))]
         guard display.apply(settings), display.displayID != 0 else { Log.add("the virtual display did not start"); return nil }
         self.display = display
         self.width = width; self.height = height

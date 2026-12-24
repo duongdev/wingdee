@@ -31,6 +31,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var dropping = false
     /// The quality for this path. Main queue.
     private var rate = LinkRate()
+    /// 60, or 120 when the phone asked for it. Main queue.
+    private var maxFrames = 60
     private var rateTimer: Timer?
     private var rateQuiet = Date.distantPast
     private var worstBacklog = 0
@@ -116,16 +118,17 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     func setLag(_ ms: Int) { lag = (max(0, ms), Date()) }
 
     private func watchRate() {
-        rate = LinkRate()
+        rate = LinkRate(maxFrames: maxFrames)
+        let top = rate
         worstBacklog = 0
         lag = nil
         queue.async {
             self.frameGap = 0
-            self.bitRateNow = LinkRate().bitRate
+            self.bitRateNow = top.bitRate
             // A viewer that replaced the old one keeps the stream and the encoder: they must go back to the top step too.
             guard let encoder = self.encoder else { return }
             VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: self.bitRateNow as CFNumber)
-            VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: LinkRate().frameRate as CFNumber)
+            VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: top.frameRate as CFNumber)
         }
         rateTimer?.invalidate()
         rateTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -141,11 +144,11 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
             let changed = self.rate.report(lag: fresh, backlog: self.dropping ? 9 : self.worstBacklog, now: Date().timeIntervalSinceReferenceDate)
             self.worstBacklog = 0
             guard changed else { return }
-            let bits = self.rate.bitRate, frames = self.rate.frameRate
+            let bits = self.rate.bitRate, frames = self.rate.frameRate, most = self.maxFrames
             Log.add("screen quality: \(bits / 1000) kbit/s, \(frames) frames/s (lag \(fresh.map { "\($0) ms" } ?? "not known"))")
             self.queue.async {
                 // A little under the gap, so a frame that comes a moment early is not thrown away.
-                self.frameGap = frames >= 60 ? 0 : 0.9 / Double(frames)
+                self.frameGap = frames >= most ? 0 : 0.9 / Double(frames)
                 self.bitRateNow = bits
                 guard let encoder = self.encoder else { return }
                 VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: bits as CFNumber)
@@ -175,6 +178,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// For any reason: End on the phone, a drop, Escape at the Mac, remote desktop off.
     private func sessionEnded() {
         rateTimer?.invalidate(); rateTimer = nil
+        // The next phone says again what it wants.
+        maxFrames = 60
         setSound(false)
         if awake != 0 { IOPMAssertionRelease(awake); awake = 0 }
         // The wake lasts some minutes by itself. Released here, the display can sleep at its normal time after a session.
@@ -223,6 +228,17 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     /// The phone changed posture, or selected another size.
+    /// The display, the capture and the quality steps are made for this rate, so a change starts the capture again.
+    func setMaxFrames(_ frames: Int) {
+        let frames = frames >= 120 ? 120 : 60
+        guard frames != maxFrames else { return }
+        maxFrames = frames
+        guard viewer != nil else { return }
+        watchRate()
+        endCapture(keepDark: true)
+        capture()
+    }
+
     func resize(_ size: CGSize) {
         // Even numbers in a sane range. Anything else means: no virtual display.
         let ok = (640...3840).contains(Int(size.width)) && (400...2400).contains(Int(size.height))
@@ -241,7 +257,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         Task { @MainActor in
             do {
                 var target = CGMainDisplayID()
-                if wanted != .zero, let made = VirtualDisplay(points: wanted) {
+                if wanted != .zero, let made = VirtualDisplay(points: wanted, refreshRate: maxFrames) {
                     virtual = made
                     target = made.id
                 }
@@ -283,7 +299,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 let config = SCStreamConfiguration()
                 config.width = width
                 config.height = height
-                config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+                config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(maxFrames))
                 config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                 config.showsCursor = true
                 config.queueDepth = 3

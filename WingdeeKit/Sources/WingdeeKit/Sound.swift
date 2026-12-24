@@ -84,15 +84,20 @@ public final class SoundDecoder {
 /// Selects the bit rate and the frame rate of the picture from how late the phone is. One value for each session.
 public struct LinkRate: Equatable {
     /// Bits per second and frames per second, slow path first.
-    public static let steps = [(1_000_000, 15), (2_500_000, 30), (5_000_000, 30), (10_000_000, 60)]
-    public private(set) var step = LinkRate.steps.count - 1
+    public static let steps = [(1_000_000, 15), (2_500_000, 30), (5_000_000, 30), (10_000_000, 60), (16_000_000, 120)]
+    /// The best step this session can use: the phone asks for 60 or 120 frames.
+    private let top: Int
+    public private(set) var step: Int
     private var goodSince: Double?
     private var lastDown = -Double.infinity
     private var lastUp = -Double.infinity
     /// Seconds of a good path before a step up. Longer after a step up that failed, so the picture does not go up and down all the time.
     private var upWait = 8.0
 
-    public init() {}
+    public init(maxFrames: Int = 60) {
+        top = Self.steps.lastIndex { $0.1 <= maxFrames } ?? 0
+        step = top
+    }
     public var bitRate: Int { Self.steps[step].0 }
     public var frameRate: Int { Self.steps[step].1 }
 
@@ -111,7 +116,7 @@ public struct LinkRate: Equatable {
         guard (lag ?? 0) < 100, backlog <= 3 else { goodSince = nil; return false }
         let since = goodSince ?? now
         goodSince = since
-        guard step < Self.steps.count - 1, now - since >= upWait else { return false }
+        guard step < top, now - since >= upWait else { return false }
         step += 1
         lastUp = now
         goodSince = now

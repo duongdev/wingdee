@@ -15,6 +15,8 @@ final class ScreenStream: ObservableObject {
     private var worst = 0.0
     private var quietSeconds = 0
     private var lagTimer: Timer?
+    private var seconds = 0
+    private var counted = 0
     private var target: (host: NWEndpoint.Host, port: UInt16, key: Data)?
     private var restarted = Date.distantPast
     let layer = AVSampleBufferDisplayLayer()
@@ -49,6 +51,9 @@ final class ScreenStream: ObservableObject {
             // A still Mac screen sends no frames. After 3 seconds with none, the old number says nothing.
             if self.worst > 0 { self.quietSeconds = 0; self.lag = Int(self.worst * 1000) } else { self.quietSeconds += 1; if self.quietSeconds >= 3, self.lag != 0 { self.lag = 0 } }
             self.worst = 0
+            // For a check of the frame rate, 60 or 120: one line each 10 seconds.
+            self.seconds += 1
+            if self.seconds % 10 == 0 { Log.add("screen \((self.frames - self.counted) / 10) frames each second"); self.counted = self.frames }
             #if DEBUG
             // For a test of the slow path with no slow network: defaults write dev.duong.wingdee fakeLag 500
             let fake = UserDefaults.standard.integer(forKey: "fakeLag")

@@ -36,7 +36,7 @@ import Testing
     let hello = Hello(name: "Mac", udpPort: 5000, modules: [.init(id: "a", name: "Skydive", hold: true, usesMic: true, canCancel: true)], canCast: true, casting: false, inputAllowed: true, micReady: true)
     let cases: [Command] = [
         .hello(hello), .mouse(button: .right, down: true), .text("Đà Nẵng"),
-        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .system(.playPause), .magnify(amount: -0.25, phase: 2), .drag(down: true), .scrollPhase(.glideBegan), .smartZoom, .screenSize(width: 1426, height: 952), .unlock(password: "test"), .screenSound(true), .screenLag(ms: 120), .busy,
+        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .system(.playPause), .magnify(amount: -0.25, phase: 2), .drag(down: true), .scrollPhase(.glideBegan), .smartZoom, .screenSize(width: 1426, height: 952), .unlock(password: "test"), .screenSound(true), .screenLag(ms: 120), .screenFrames(120), .busy,
     ]
     for command in cases {
         #expect(try JSONDecoder().decode(Command.self, from: JSONEncoder().encode(command)) == command)
@@ -301,6 +301,7 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     // The macro cannot hold a call that changes the value.
     func report(_ lag: Int?, _ backlog: Int, _ now: Double) -> Bool { rate.report(lag: lag, backlog: backlog, now: now) }
     #expect(rate.frameRate == 60)
+    #expect(LinkRate(maxFrames: 120).frameRate == 120 && LinkRate(maxFrames: 120).bitRate == 16_000_000)
     #expect(report(400, 0, 0))
     // Not two steps in two seconds.
     #expect(!report(400, 0, 1))
@@ -314,6 +315,9 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(report(500, 0, 13))
     for second in 14..<29 { #expect(!report(20, 0, Double(second))) }
     #expect(report(20, 0, 30))
+    // Never over the top step of the session.
+    for second in 31..<100 { _ = report(20, 0, Double(second)) }
+    #expect(rate.frameRate == 60)
     for second in 0..<20 { _ = report(900, 9, 100 + Double(second) * 2) }
     #expect(rate.bitRate == 1_000_000 && rate.frameRate == 15)
 }

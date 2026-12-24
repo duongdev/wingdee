@@ -38,6 +38,7 @@ targets:
         CFBundleDisplayName: Wingdee
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
+        CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
         NSLocalNetworkUsageDescription: Wingdee finds and controls your Mac on this Wi-Fi.
         NSBonjourServices: [_wingdee._tcp]

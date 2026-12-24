@@ -60,6 +60,7 @@ struct RemoteView: View {
     /// One unlock try for each session.
     @State private var unlockTried = false
     @AppStorage("screenSound") private var screenSound = true
+    @AppStorage("screenFast") private var screenFast = false
     /// The Duo is half open, like a laptop.
     @State private var halfOpen = false
     /// The reach value when a drag on the resize handle started.
@@ -325,8 +326,10 @@ struct RemoteView: View {
         .defersSystemGestures(on: .bottom)
         .modifier(HingeWatch(halfOpen: $halfOpen))
         // After the layout is still for a moment (a fold or a turn passes many sizes), ask the Mac for a screen of this shape.
-        .task(id: "\(screenSlot) \(screenScale) \(screenSession)") {
+        .task(id: "\(screenSlot) \(screenScale) \(screenSession) \(screenFast)") {
             guard screenSession, screenSlot.width > 100, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            // Before the size: the Mac makes its screen for this rate.
+            remote.send(.screenFrames(screenFast ? 120 : 60))
             // A Mac desktop under 800 points wide is too small to use, so a small room gets more Mac points for each phone point.
             let scale = screenScale == 0 ? 0 : max(screenScale, 800 / screenSlot.width)
             remote.send(.screenSize(width: Int(screenSlot.width * scale), height: Int(screenSlot.height * scale)))

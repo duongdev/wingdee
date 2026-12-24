@@ -147,6 +147,8 @@ public enum Command: Codable, Equatable {
     case screenSound(Bool)
     /// Phone to Mac, one time each second in a Mac screen session: how many milliseconds behind its best the phone shows the frames. The Mac lowers the quality when this is high.
     case screenLag(ms: Int)
+    /// The most frames each second the phone wants for the Mac screen: 60 or 120. 60 when the phone does not say.
+    case screenFrames(Int)
     /// A double tap with two fingers.
     case smartZoom
     /// Mac to phone, before it closes the connection: another phone controls this Mac.
