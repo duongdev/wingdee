@@ -1,4 +1,4 @@
-import AVFoundation
+import AudioToolbox
 import WingdeeKit
 import CoreAudio
 
@@ -25,6 +25,14 @@ enum AudioDevices {
         return (name?.takeRetainedValue() as String?) ?? ""
     }
 
+    static func uid(_ id: AudioDeviceID) -> String? {
+        var addr = address(kAudioDevicePropertyDeviceUID)
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &uid) == noErr else { return nil }
+        return uid?.takeRetainedValue() as String?
+    }
+
     // shortcut: found by name; add a device picker in Settings if someone uses another virtual microphone.
     static var blackHole: AudioDeviceID? { all.first { name($0).contains("BlackHole") } }
 
@@ -45,10 +53,11 @@ enum AudioDevices {
 
 /// Plays the phone's microphone into BlackHole, and makes BlackHole the default input while it runs.
 final class PhoneMic {
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
-    private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-    private(set) var running = false
+    // An audio queue and not AVAudioEngine: the engine follows the default output. When the default input changed (this class changes it),
+    // the engine went back to the Mac speakers a moment after it started, and the phone voice came out of them.
+    // A queue stays on the one device it was given, or it does not play.
+    private var queue: AudioQueueRef?
+    var running: Bool { queue != nil }
     // shortcut: a device number is valid until the Mac restarts; store the device UID if a crash plus a restart ever leaves BlackHole selected.
     private var previousInput: AudioDeviceID? {
         get { (UserDefaults.standard.object(forKey: "previousInput") as? Int).map { AudioDeviceID($0) } }
@@ -61,81 +70,46 @@ final class PhoneMic {
         previousInput = nil
     }
 
-    init() {
-        // A change of an audio device (this class changes the default input) makes the engine stop and forget its output device.
-        // Without this, the engine can start again on the Mac speakers.
-        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            guard let self, self.running else { return }
-            if !self.openOutput() { Log.add("phone microphone: output is not BlackHole after an audio change, stopped"); self.stop() }
-        }
-    }
-
-    /// False when BlackHole is not loaded.
+    /// False when BlackHole is not loaded or does not take the audio.
     func start() -> Bool {
         guard !running else { return true }
-        guard let device = AudioDevices.blackHole else { return false }
-        // Input first: the change makes the engine configure again, and that must happen before it starts.
+        guard let device = AudioDevices.blackHole, let uid = AudioDevices.uid(device) else { return false }
+        // What the phone sends: 16 kHz mono Int16. The queue converts it for the device.
+        var format = AudioStreamBasicDescription(
+            mSampleRate: 16000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+            mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        var made: AudioQueueRef?
+        // Each buffer is used one time, then freed.
+        guard AudioQueueNewOutput(&format, { _, queue, buffer in AudioQueueFreeBuffer(queue, buffer) }, nil, nil, nil, 0, &made) == noErr, let made else { return false }
+        var name = uid as CFString
+        let bound = AudioQueueSetProperty(made, kAudioQueueProperty_CurrentDevice, &name, UInt32(MemoryLayout<CFString>.size))
+        guard bound == noErr, AudioQueueStart(made, nil) == noErr else {
+            Log.add("phone microphone: BlackHole did not take the audio (\(bound))")
+            AudioQueueDispose(made, true)
+            return false
+        }
+        queue = made
         if AudioDevices.defaultInput != device { previousInput = AudioDevices.defaultInput }
         AudioDevices.defaultInput = device
-        running = true
-        if !openOutput() { stop(); return false }
-        return true
-    }
-
-    /// Sends the engine output to BlackHole and starts it. False if the output is any other device: then nothing plays.
-    private func openOutput() -> Bool {
-        guard let device = AudioDevices.blackHole, let unit = engine.outputNode.audioUnit else { return false }
-        engine.stop()
-        if player.engine == nil { engine.attach(player) }
-        engine.connect(player, to: engine.mainMixerNode, format: format)
-        _ = select(device, on: unit)
-        do { try engine.start() } catch {
-            Log.add("phone microphone: engine did not start: \(error.localizedDescription)")
-            return false
-        }
-        // The change of the default input makes the engine go back to the default output (the speakers) when it starts.
-        // So set the device again on the running engine, then check what it really uses: the phone voice must never come out of the Mac speakers.
-        for _ in 0..<3 where current(of: unit) != device { _ = select(device, on: unit) }
-        guard current(of: unit) == device, engine.isRunning else {
-            Log.add("phone microphone: output stayed on \(AudioDevices.name(current(of: unit) ?? 0)), stopped")
-            engine.stop()
-            return false
-        }
-        player.play()
         Log.add("phone microphone: plays into \(AudioDevices.name(device))")
         return true
     }
 
-    private func select(_ device: AudioDeviceID, on unit: AudioUnit) -> Bool {
-        var device = device
-        return AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
-    }
-
-    private func current(of unit: AudioUnit) -> AudioDeviceID? {
-        var device = AudioDeviceID(0), size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        return AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &size) == noErr ? device : nil
-    }
-
     func stop() {
-        guard running else { return }
-        running = false
-        player.stop()
-        engine.stop()
+        guard let queue else { return }
+        self.queue = nil
+        AudioQueueDispose(queue, true)
         recoverInput()
     }
 
     /// 16 kHz mono Int16 little-endian PCM from the phone.
     func play(_ pcm: Data) {
-        let frames = pcm.count / 2
-        guard running, frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
-        buffer.frameLength = AVAudioFrameCount(frames)
-        let out = buffer.floatChannelData![0]
-        pcm.withUnsafeBytes { raw in
-            for i in 0..<frames {
-                let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
-                out[i] = Float(sample) / 32768
-            }
-        }
-        player.scheduleBuffer(buffer)
+        let bytes = pcm.count & ~1
+        var buffer: AudioQueueBufferRef?
+        guard let queue, bytes > 0, AudioQueueAllocateBuffer(queue, UInt32(bytes), &buffer) == noErr, let buffer else { return }
+        pcm.copyBytes(to: buffer.pointee.mAudioData.assumingMemoryBound(to: UInt8.self), count: bytes)
+        buffer.pointee.mAudioDataByteSize = UInt32(bytes)
+        if AudioQueueEnqueueBuffer(queue, buffer, 0, nil) != noErr { AudioQueueFreeBuffer(queue, buffer) }
     }
 }

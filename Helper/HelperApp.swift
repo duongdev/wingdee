@@ -17,6 +17,15 @@ struct HelperApp: App {
             var failed = 0
             for _ in 1...20 {
                 if !mic.start() { failed += 1 }
+                // A 440 Hz tone, so a recorder on BlackHole can prove that the sound arrives there.
+                for part in 0..<10 {
+                    var tone = Data()
+                    for n in 0..<640 {
+                        let sample = Int16(8000 * sin(2 * Double.pi * 440 * Double(part * 640 + n) / 16000))
+                        withUnsafeBytes(of: sample.littleEndian) { tone.append(contentsOf: $0) }
+                    }
+                    mic.play(tone)
+                }
                 RunLoop.main.run(until: Date().addingTimeInterval(0.4))
                 mic.stop()
                 RunLoop.main.run(until: Date().addingTimeInterval(0.5))
