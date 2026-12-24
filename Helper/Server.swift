@@ -72,6 +72,9 @@ final class Server: ObservableObject {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             self?.mic.stop()
             Input.restoreInputMethod()
+            // Quit in a session: the cover, the virtual display and the sound tap go with the process. The lock and the brightness do not.
+            if self?.screen.inSession == true, UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true { MacLock.lock() }
+            Brightness.restore()
         }
     }
 
@@ -254,8 +257,6 @@ final class Server: ObservableObject {
         unlockTried = true
         Log.add("unlock: typing the password at the lock screen")
         // Wake the display, so the password field is there.
-        var assertion: IOPMAssertionID = 0
-        IOPMAssertionDeclareUserActivity("Wingdee unlock" as CFString, kIOPMUserActiveLocal, &assertion)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             // The session can end in this second. No session: no password.
             guard let self, self.screen.inSession, MacLock.locked else { return }

@@ -22,6 +22,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var virtual: VirtualDisplay?
     private var stalled = Date()
     private var awake: IOPMAssertionID = 0
+    private var wake: IOPMAssertionID = 0
     /// Counts the starts, so a start that an end or a new size made old does nothing.
     private var run = 0
     /// Frames given to the connection that it has not sent yet. Main queue.
@@ -97,7 +98,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         InputLock.shared.onInput = { MainActor.assumeIsolated { Brightness.peek() } }
         // A display that sleeps gives no picture, and the system does not add or remove a display while it sleeps. Wake it and keep it awake.
-        var wake: IOPMAssertionID = 0
+        // Given the old id, the system uses it again: one assertion for a session, not one for each start.
         IOPMAssertionDeclareUserActivity("Wingdee session" as CFString, kIOPMUserActiveLocal, &wake)
         if awake == 0 { IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Wingdee session" as CFString, &awake) }
         InputLock.shared.start()
@@ -108,6 +109,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private func sessionEnded() {
         setSound(false)
         if awake != 0 { IOPMAssertionRelease(awake); awake = 0 }
+        // The wake lasts some minutes by itself. Released here, the display can sleep at its normal time after a session.
+        if wake != 0 { IOPMAssertionRelease(wake); wake = 0 }
         guard UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true else { InputLock.shared.stop(); endCapture(); onChange?(); return }
         // Lock first. The cover, the dark displays and the input lock stay until the lock screen is up.
         // The virtual display stays too: a change of resolution moves the cover for a moment and shows the desktop.
