@@ -16,6 +16,7 @@ struct SettingsSheet: View {
     @AppStorage("dictationLanguage") private var language = ""
     @AppStorage("keepAwake") private var keepAwake = true
     @AppStorage("raiseToTalk") private var raiseToTalk = false
+    @AppStorage("keysLow") private var keysLow = false
 
     var body: some View {
         NavigationStack {
@@ -41,6 +42,11 @@ struct SettingsSheet: View {
                     Toggle("Keep screen on", isOn: $keepAwake)
                 } footer: {
                     Text("The iPhone does not lock by itself while Wingdee is open.")
+                }
+                Section {
+                    Toggle("Keyboard view at the bottom", isOn: $keysLow)
+                } footer: {
+                    Text("For the unfolded iPhone held sideways: the text field and the keys are low, in reach of the left thumb. They go up while the iPhone keyboard shows.")
                 }
                 Section {
                     Toggle("Raise to talk", isOn: $raiseToTalk)

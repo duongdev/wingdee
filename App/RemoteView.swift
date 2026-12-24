@@ -23,6 +23,8 @@ struct RemoteView: View {
     @AppStorage("voiceModule") private var moduleID = ""
     @AppStorage("keepAwake") private var keepAwake = true
     @AppStorage("raiseToTalk") private var raiseToTalk = false
+    @AppStorage("keysLow") private var keysLow = false
+    @State private var keyboardUp = false
     /// The proximity sensor started the talk that runs now.
     @State private var raised = false
     @StateObject private var layout = PadLayout()
@@ -50,7 +52,9 @@ struct RemoteView: View {
                 if wide {
                     // Duo open: the right side stays the same as closed. The left side has the keys.
                     KeyboardPanel(remote: remote, layout: layout, editing: editing, autofocus: false)
-                        .frame(maxHeight: .infinity, alignment: .top)
+                        // Low is in reach of the left thumb. The iPhone keyboard covers the lower part, so the keys go up while it shows.
+                        .frame(maxHeight: .infinity, alignment: keysLow && !keyboardUp ? .bottom : .top)
+                        .animation(.snappy(duration: 0.25), value: keyboardUp)
                 }
                 VStack(spacing: 12) {
                     if editing { editBar(compact: compact) } else { header }
@@ -126,6 +130,8 @@ struct RemoteView: View {
             if UIDevice.current.proximityState { raise() } else if raised { raised = false; endTalk(); Haptic.talkOff() }
         }
         .onChange(of: talking) { _, talking in if !talking { raised = false } }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onDisappear {
             pointer.stop(); mic.stop(); dictation.stop()
             UIApplication.shared.isIdleTimerDisabled = false
