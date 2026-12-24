@@ -107,8 +107,9 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         if awake != 0 { IOPMAssertionRelease(awake); awake = 0 }
         guard UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true else { InputLock.shared.stop(); endCapture(); onChange?(); return }
         // Lock first. The cover, the dark displays and the input lock stay until the lock screen is up.
+        // The virtual display stays too: a change of resolution moves the cover for a moment and shows the desktop.
         MacLock.lock()
-        endCapture(keepDark: true)
+        endCapture(keepDark: true, keepDisplay: true)
         release(after: 0)
     }
 
@@ -127,9 +128,14 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard let self, self.viewer == nil else { return }
                 if !MacLock.locked, tries < 20 { self.release(after: tries + 1); return }
                 InputLock.shared.stop()
-                Brightness.restore()
-                Cover.hide()
-                self.onChange?()
+                self.virtual = nil
+                // The displays go back to their own resolution under the cover, then light up.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    guard let self, self.viewer == nil else { return }
+                    Brightness.restore()
+                    Cover.hide()
+                    self.onChange?()
+                }
             }
         }
     }
@@ -223,10 +229,10 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func endCapture(keepDark: Bool = false) {
+    private func endCapture(keepDark: Bool = false, keepDisplay: Bool = false) {
         run += 1
         // The real displays stop the mirror and the virtual display goes away.
-        virtual = nil
+        if !keepDisplay { virtual = nil }
         if !keepDark { Brightness.restore(); MainActor.assumeIsolated { Cover.hide() } }
         guard let stream else { return }
         self.stream = nil

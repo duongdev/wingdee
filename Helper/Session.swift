@@ -84,7 +84,9 @@ final class InputLock {
         } else if type == .keyUp || type == .keyDown {
             escapeDown = nil
         }
-        if Date().timeIntervalSince(lastHint) > 1 { lastHint = Date(); onInput?() }
+        // Only a key or a click: the system makes pointer events of its own when the displays change.
+        let deliberate = type == .keyDown || type == .leftMouseDown || type == .rightMouseDown
+        if deliberate, Date().timeIntervalSince(lastHint) > 1 { lastHint = Date(); onInput?() }
         return nil
     }
 }
