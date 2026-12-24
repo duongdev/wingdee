@@ -5,11 +5,13 @@ struct HelperApp: App {
     @StateObject private var server = Server()
 
     init() {
-        // For scripts: prints the pairing link, then exits.
+        #if DEBUG
+        // For test scripts: prints the pairing link, then exits. Not in release builds: the link is the key.
         if CommandLine.arguments.contains("--print-link") {
             print(Server.storedLink()?.url.absoluteString ?? "")
             exit(0)
         }
+        #endif
     }
     @Environment(\.openWindow) private var openWindow
 

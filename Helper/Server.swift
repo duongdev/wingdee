@@ -16,6 +16,8 @@ final class Server: ObservableObject {
     private var udp: NWListener?
     private var commands: CommandChannel?
     private var datagrams: DatagramChannel?
+    /// Connections whose handshake is not complete. They have not proved that they have the key.
+    private var pending: [ObjectIdentifier: AnyObject] = [:]
     private let mic = PhoneMic()
     private var activeModule: String?
 
@@ -37,9 +39,11 @@ final class Server: ObservableObject {
         start()
     }
 
+    #if DEBUG
     static func storedLink() -> PairingLink? {
         Keychain.load("helper-key").map { PairingLink(name: Host.current().localizedName ?? "Mac", key: $0) }
     }
+    #endif
 
     private func save() {
         UserDefaults.standard.set(try? JSONEncoder().encode(modules), forKey: "modules")
@@ -63,33 +67,56 @@ final class Server: ObservableObject {
 
     private func start() {
         dropPhone()
+        pending = [:]
         tcp?.cancel(); udp?.cancel()
         guard let udp = try? NWListener(using: Secure.parameters(key: key, udp: true)),
               let tcp = try? NWListener(using: Secure.parameters(key: key, udp: false)) else { return }
         self.udp = udp; self.tcp = tcp
         udp.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
-            self.datagrams?.connection.cancel()
             let channel = DatagramChannel(connection)
             channel.onDatagram = { [weak self, weak channel] in self?.handle($0, from: channel) }
+            channel.onReady = { [weak self, weak channel] in
+                guard let self, let channel, self.pending.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
+                self.datagrams?.connection.cancel()
+                self.datagrams = channel
+            }
+            self.hold(channel) { channel.connection.cancel() }
             channel.start()
-            self.datagrams = channel
         }
         tcp.service = NWListener.Service(name: macName, type: wingdeeService)
         tcp.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
-            self.dropPhone()
             let channel = CommandChannel(connection)
-            channel.onReady = { [weak self] in self?.phoneConnected = true; self?.sendHello() }
-            channel.onCommand = { [weak self] in self?.handle($0) }
-            channel.onClose = { [weak self, weak channel] in
-                if self?.commands === channel { self?.dropPhone() }
+            channel.onReady = { [weak self, weak channel] in
+                guard let self, let channel, self.pending.removeValue(forKey: ObjectIdentifier(channel)) != nil else { return }
+                self.dropPhone()
+                self.commands = channel
+                self.phoneConnected = true
+                self.sendHello()
             }
-            self.commands = channel
+            channel.onCommand = { [weak self, weak channel] in
+                if let self, self.commands === channel { self.handle($0) }
+            }
+            channel.onClose = { [weak self, weak channel] in
+                guard let self, let channel else { return }
+                self.pending[ObjectIdentifier(channel)] = nil
+                if self.commands === channel { self.dropPhone() }
+            }
+            self.hold(channel) { channel.close() }
             channel.start()
         }
         udp.start(queue: .main)
         tcp.start(queue: .main)
+    }
+
+    /// Keeps a connection until its handshake completes, for 5 seconds at most.
+    private func hold(_ channel: AnyObject, cancel: @escaping () -> Void) {
+        let id = ObjectIdentifier(channel)
+        pending[id] = channel
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            if self?.pending.removeValue(forKey: id) != nil { cancel() }
+        }
     }
 
     /// A lost phone must not leave a button held, the microphone open, or the input on BlackHole.

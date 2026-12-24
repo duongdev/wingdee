@@ -80,10 +80,14 @@ public final class CommandChannel {
 public final class DatagramChannel {
     public let connection: NWConnection
     public var onDatagram: ((Datagram) -> Void)?
+    public var onReady: (() -> Void)?
 
     public init(_ connection: NWConnection) { self.connection = connection }
 
     public func start() {
+        connection.stateUpdateHandler = { [weak self] state in
+            if case .ready = state { self?.onReady?() }
+        }
         connection.start(queue: .main)
         receive()
     }

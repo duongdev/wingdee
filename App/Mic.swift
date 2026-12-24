@@ -5,11 +5,14 @@ final class Mic {
     private let engine = AVAudioEngine()
     private let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
     private var running = false
+    private var wanted = false
 
     func start(send: @escaping (Data) -> Void) {
+        wanted = true
         guard !running else { return }
         AVAudioApplication.requestRecordPermission { [weak self] granted in
-            DispatchQueue.main.async { if granted { self?.begin(send) } }
+            // The answer can come after the user released the button.
+            DispatchQueue.main.async { if granted, self?.wanted == true { self?.begin(send) } }
         }
     }
 
@@ -44,6 +47,7 @@ final class Mic {
     }
 
     func stop() {
+        wanted = false
         guard running else { return }
         running = false
         engine.inputNode.removeTap(onBus: 0)

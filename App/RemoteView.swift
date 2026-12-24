@@ -60,7 +60,7 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
         .onChange(of: remote.connected) { _, connected in
-            if !connected { stopPointing(click: false); if talking { talking = false; mic.stop() } }
+            if !connected { stopPointing(click: false); talking = false; mic.stop() }
         }
         .onDisappear { pointer.stop(); mic.stop() }
     }
