@@ -113,19 +113,64 @@ final class ScreenStream: ObservableObject {
     }
 }
 
+/// The picture of the Mac screen. A pinch zooms it on the phone, one finger moves it when it is zoomed, and a double tap zooms to the place of the tap and back.
+/// This zoom changes nothing on the Mac.
 struct ScreenView: UIViewRepresentable {
     let stream: ScreenStream
 
-    func makeUIView(context: Context) -> LayerView {
-        let view = LayerView()
-        view.layer.addSublayer(stream.layer)
-        view.video = stream.layer
+    func makeUIView(context: Context) -> ZoomView {
+        let view = ZoomView()
+        view.content.layer.addSublayer(stream.layer)
+        view.content.video = stream.layer
         view.isAccessibilityElement = true
         view.accessibilityLabel = "Mac screen"
+        view.accessibilityHint = "Double tap with one finger to zoom"
         return view
     }
 
-    func updateUIView(_ view: LayerView, context: Context) {}
+    func updateUIView(_ view: ZoomView, context: Context) {}
+
+    final class ZoomView: UIScrollView, UIScrollViewDelegate {
+        let content = LayerView()
+        private var laidOut = CGSize.zero
+        /// A double tap zooms to this. Text of the Mac at the default size is easy to read at it.
+        private let tapZoom: CGFloat = 2.5
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            delegate = self
+            maximumZoomScale = 5
+            showsVerticalScrollIndicator = false
+            showsHorizontalScrollIndicator = false
+            contentInsetAdjustmentBehavior = .never
+            addSubview(content)
+            let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTap))
+            tap.numberOfTapsRequired = 2
+            addGestureRecognizer(tap)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // A new size (the phone turned or folded) starts without zoom.
+            guard bounds.size != laidOut else { return }
+            laidOut = bounds.size
+            zoomScale = 1
+            content.frame = CGRect(origin: .zero, size: bounds.size)
+            contentSize = bounds.size
+            contentOffset = .zero
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
+
+        @objc private func doubleTap(_ tap: UITapGestureRecognizer) {
+            guard zoomScale < 1.05 else { setZoomScale(1, animated: true); return }
+            let point = tap.location(in: content)
+            let size = CGSize(width: bounds.width / tapZoom, height: bounds.height / tapZoom)
+            zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
+        }
+    }
 
     final class LayerView: UIView {
         var video: CALayer?

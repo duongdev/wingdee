@@ -98,7 +98,20 @@ enum Brightness {
             UserDefaults.standard.set(saved, forKey: key)
             if set(display, 0) != 0 { Log.add("display \(display) did not go dark") }
         }
+        // A display that wakes, and automatic brightness, raise the value again. Seen: 0.04 after a start at the lock screen.
+        if keeper == nil {
+            keeper = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                guard !peeking, let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] else { return }
+                for display in saved.keys {
+                    var value: Float = 0
+                    if let id = CGDirectDisplayID(display), get(id, &value) == 0, value > 0 { _ = set(id, 0) }
+                }
+            }
+        }
     }
+
+    private static var keeper: Timer?
+    private static var peeking = false
 
     private static var peekEnd: DispatchWorkItem?
 
@@ -107,7 +120,9 @@ enum Brightness {
         guard let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double], !saved.isEmpty, !Cover.windowIDs.isEmpty else { return }
         for display in saved.keys { if let id = CGDirectDisplayID(display) { _ = set?(id, 0.5) } }
         peekEnd?.cancel()
+        peeking = true
         let end = DispatchWorkItem {
+            peeking = false
             // Still in a session: dark again.
             guard let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] else { return }
             for display in saved.keys { if let id = CGDirectDisplayID(display) { _ = set?(id, 0) } }
@@ -118,6 +133,8 @@ enum Brightness {
 
     static func restore() {
         peekEnd?.cancel()
+        peeking = false
+        keeper?.invalidate(); keeper = nil
         guard let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double], !saved.isEmpty else { return }
         for (display, value) in saved { if let id = CGDirectDisplayID(display) { _ = set?(id, Float(value)) } }
         UserDefaults.standard.removeObject(forKey: key)
