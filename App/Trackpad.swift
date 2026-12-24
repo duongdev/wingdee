@@ -32,7 +32,7 @@ struct Trackpad: UIViewRepresentable {
         let remote: Remote
         var speed = 1.6
         private var last = CGPoint.zero
-        private let haptic = UIImpactFeedbackGenerator(style: .light)
+        private var scrolled: CGFloat = 0
 
         init(_ remote: Remote) { self.remote = remote }
 
@@ -53,10 +53,12 @@ struct Trackpad: UIViewRepresentable {
             pan.setTranslation(.zero, in: pan.view)
             // 2 is the scroll gain, set by feel.
             remote.scroll(dx: t.x * 2, dy: t.y * 2)
+            scrolled += abs(t.x) + abs(t.y)
+            if scrolled > 22 { scrolled = 0; Haptic.tick() }
         }
 
-        @objc func tap() { remote.click(.left); haptic.impactOccurred() }
-        @objc func rightTap() { remote.click(.right); haptic.impactOccurred() }
+        @objc func tap() { remote.click(.left); Haptic.tap() }
+        @objc func rightTap() { remote.click(.right); Haptic.firm() }
 
         @objc func drag(_ press: UILongPressGestureRecognizer) {
             let point = press.location(in: press.view)
@@ -64,12 +66,13 @@ struct Trackpad: UIViewRepresentable {
             case .began:
                 last = point
                 remote.send(.mouse(button: .left, down: true))
-                haptic.impactOccurred()
+                Haptic.firm()
             case .changed:
                 send(CGPoint(x: point.x - last.x, y: point.y - last.y), velocity: .zero)
                 last = point
             case .ended, .cancelled, .failed:
                 remote.send(.mouse(button: .left, down: false))
+                Haptic.tap()
             default: break
             }
         }

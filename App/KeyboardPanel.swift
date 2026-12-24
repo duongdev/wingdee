@@ -6,6 +6,8 @@ struct KeyboardPanel: View {
     let remote: Remote
     /// Off where the panel is always on screen: the software keyboard must not cover the hold buttons.
     let autofocus: Bool
+    /// Runs after the software keyboard is told to go away.
+    var close: () -> Void = {}
     @State private var text = ""
     @State private var latched: Modifiers = []
     @State private var clearing = false
@@ -34,11 +36,17 @@ struct KeyboardPanel: View {
                     focused = true
                 }
                 .accessibilityLabel("Type on the Mac")
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Close keyboard") { focused = false; close() }
+                    }
+                }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
                 ForEach(Self.keys, id: \.name) { key in
                     let on = key.modifier.map(latched.contains) ?? false
                     Button {
-                        if let modifier = key.modifier { latched.formSymmetricDifference(modifier) } else if let code = key.code { press(code) }
+                        if let modifier = key.modifier { latched.formSymmetricDifference(modifier); Haptic.tick() } else if let code = key.code { press(code); Haptic.tap() }
                     } label: {
                         Text(key.cap).font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 46)
@@ -50,6 +58,16 @@ struct KeyboardPanel: View {
                     .accessibilityLabel(key.name)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
+                Color.clear.accessibilityHidden(true)
+                // Last column: next to the right thumb.
+                Button { focused = false; close(); Haptic.tap() } label: {
+                    Image(systemName: "keyboard.chevron.compact.down").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(Theme.onPoint)
+                        .background(Theme.point, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close keyboard")
             }
         }
         .onAppear { focused = autofocus }
