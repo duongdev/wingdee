@@ -37,6 +37,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Wingdee scans the pairing QR code on your Mac.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Wingdee uses Face ID to read your Mac password and unlock your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Wingdee finds and controls your Mac on this Wi-Fi.</string>
 	<key>NSMicrophoneUsageDescription</key>

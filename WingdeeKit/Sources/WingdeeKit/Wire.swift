@@ -79,9 +79,11 @@ public struct Hello: Codable, Equatable {
     public var away: String?
     /// The port that sends the picture of the Mac screen. Nil when remote desktop is off on the Mac.
     public var screenPort: UInt16?
-    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool, inputAllowed: Bool, micReady: Bool, away: String? = nil, screenPort: UInt16? = nil) {
+    /// The Mac shows its lock screen. Nil: an older helper.
+    public var locked: Bool?
+    public init(name: String, udpPort: UInt16, modules: [VoiceModuleInfo], canCast: Bool, casting: Bool, inputAllowed: Bool, micReady: Bool, away: String? = nil, screenPort: UInt16? = nil, locked: Bool? = nil) {
         self.name = name; self.udpPort = udpPort; self.modules = modules; self.canCast = canCast; self.casting = casting
-        self.inputAllowed = inputAllowed; self.micReady = micReady; self.away = away; self.screenPort = screenPort
+        self.inputAllowed = inputAllowed; self.micReady = micReady; self.away = away; self.screenPort = screenPort; self.locked = locked
     }
 }
 
@@ -139,6 +141,8 @@ public enum Command: Codable, Equatable {
     case scrollPhase(ScrollPhase)
     /// The size in points of the Mac desktop the phone wants for the screen view. The Mac makes a display of this size for the session. 0: the Mac display as it is.
     case screenSize(width: Int, height: Int)
+    /// The login password of the Mac, to type at its lock screen. Only in a Mac screen session, one try for each lock. Never log this command.
+    case unlock(password: String)
     /// A double tap with two fingers.
     case smartZoom
     /// Mac to phone, before it closes the connection: another phone controls this Mac.

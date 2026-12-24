@@ -155,7 +155,7 @@ To read the log of both apps on the Mac:
 - Voice audio has no jitter buffer. On a weak Wi-Fi, lost or late packets are heard as cuts. The helper log shows the gaps of each talk.
 - Raise to talk needs the top of the iPhone near your mouth, and iOS reports the sensor only in portrait. The distance is fixed by the sensor; an app cannot change it.
 - Push to send learns the direction relative to the phone. Hold the phone the same way when you teach the gesture and when you use it.
-- Mac screen (in work): during a session the displays of the Mac show the picture of the session at brightness 0. A monitor that does not let the Mac set its brightness stays lit and shows the session. If the helper is killed in a session, the displays stay dark until the helper starts again or you press the brightness key.
+- Mac screen (in work): during a session the displays of the Mac show the picture of the session at brightness 0. A monitor that does not let the Mac set its brightness stays lit and shows the session. If the helper is killed in a session, the displays stay dark until the helper starts again or you press the brightness key. In a session the keyboard and trackpad of the Mac do nothing: hold Escape for 2 seconds at the Mac to end the session. The Mac locks when a session ends. The phone can unlock it with the Mac password, kept in the iPhone Keychain behind Face ID.
 - English interface only.
 
 ## Contributing

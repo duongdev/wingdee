@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.pwr_mgt
 import Network
 import ScreenCaptureKit
 import VideoToolbox
@@ -20,6 +21,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var wanted = CGSize.zero
     private var virtual: VirtualDisplay?
     private var stalled = Date()
+    private var awake: IOPMAssertionID = 0
     /// Counts the starts, so a start that an end or a new size made old does nothing.
     private var run = 0
     /// Frames given to the connection that it has not sent yet. Main queue.
@@ -50,13 +52,14 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     Log.add("screen viewer connected")
                     self.viewer?.cancel()
                     self.viewer = connection
+                    self.sessionBegan()
                     self.waiting = 0
                     self.dropping = false
                     self.capture()
                     self.watch(connection)
                 case .failed, .cancelled:
                     self.pending[ObjectIdentifier(connection)] = nil
-                    if self.viewer === connection { Log.add("screen viewer left"); self.viewer = nil; self.endCapture() }
+                    if self.viewer === connection { Log.add("screen viewer left"); self.viewer = nil; self.sessionEnded() }
                 default: break
                 }
             }
@@ -74,8 +77,43 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         listener?.cancel(); listener = nil
         pending.values.forEach { $0.cancel() }
         pending = [:]
+        let had = viewer != nil
         viewer?.cancel(); viewer = nil
-        endCapture()
+        if had { sessionEnded() } else { endCapture() }
+    }
+
+    /// Called when the state of a session changes, so the phone can learn if the Mac is locked.
+    var onChange: (() -> Void)?
+    var inSession: Bool { viewer != nil }
+
+    private func sessionBegan() {
+        InputLock.shared.onExit = { [weak self] in
+            Log.add("escape held at the Mac: the session ends")
+            self?.viewer?.cancel()
+        }
+        InputLock.shared.onInput = { MainActor.assumeIsolated { Brightness.peek() } }
+        // A display that sleeps gives no picture, and the system does not add or remove a display while it sleeps. Wake it and keep it awake.
+        var wake: IOPMAssertionID = 0
+        IOPMAssertionDeclareUserActivity("Wingdee session" as CFString, kIOPMUserActiveLocal, &wake)
+        if awake == 0 { IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Wingdee session" as CFString, &awake) }
+        InputLock.shared.start()
+        onChange?()
+    }
+
+    /// For any reason: End on the phone, a drop, Escape at the Mac, remote desktop off.
+    private func sessionEnded() {
+        InputLock.shared.stop()
+        if awake != 0 { IOPMAssertionRelease(awake); awake = 0 }
+        guard UserDefaults.standard.object(forKey: "lockAtEnd") as? Bool ?? true else { endCapture(); onChange?(); return }
+        // Lock first. The displays stay dark until the lock screen is up, so the desktop does not show for a moment.
+        MacLock.lock()
+        endCapture(keepDark: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.viewer == nil else { return }
+            Brightness.restore()
+            Cover.hide()
+            self.onChange?()
+        }
     }
 
     /// The phone sends nothing. A receive that ends means it left.
@@ -114,7 +152,12 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     display = try await SCShareableContent.current.displays.first { $0.displayID == target }
                     if display == nil { try await Task.sleep(for: .milliseconds(300)) }
                 }
-                guard run == self.run, viewer != nil, stream == nil, let display else { if run == self.run { virtual = nil }; return }
+                guard run == self.run, viewer != nil, stream == nil, let display else {
+                    Log.add("screen capture: no start (display found: \(display != nil), viewer: \(viewer != nil), current: \(run == self.run))")
+                    // No picture will come. End, so the phone does not wait and the input lock does not stay on.
+                    if run == self.run { virtual = nil; viewer?.cancel() }
+                    return
+                }
                 virtual?.activate()
                 // Before the first frame goes out, also when the phone asked for the Mac display as it is.
                 Brightness.dimAll(except: virtual?.id)
@@ -132,6 +175,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                     try await Task.sleep(for: .milliseconds(100))
                     guard run == self.run, viewer != nil, stream == nil else { return }
                 }
+                Log.add("screen capture: cover windows \(Cover.windowIDs.count), listed \(covers.count)")
                 guard covers.count == Cover.windowIDs.count else { throw CoverError() }
                 let mode = CGDisplayCopyDisplayMode(display.displayID)
                 var width = mode?.pixelWidth ?? display.width, height = mode?.pixelHeight ?? display.height

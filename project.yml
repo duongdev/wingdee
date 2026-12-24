@@ -45,6 +45,7 @@ targets:
         NSMicrophoneUsageDescription: Wingdee sends your voice to the Mac while you hold the talk button.
         NSSpeechRecognitionUsageDescription: Wingdee turns your speech into text and types it on the Mac. For some languages the audio goes to Apple.
         NSCameraUsageDescription: Wingdee scans the pairing QR code on your Mac.
+        NSFaceIDUsageDescription: Wingdee uses Face ID to read your Mac password and unlock your Mac.
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [wingdee]

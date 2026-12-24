@@ -9,6 +9,9 @@ struct SettingsSheet: View {
     @AppStorage("trackpadSpeed") private var trackpadSpeed = 1.6
     @AppStorage("screen") private var screenOn = false
     @AppStorage("screenScale") private var screenScale = 1.5
+    @State private var password = ""
+    @State private var passwordSaved = MacPassword.saved
+    @State private var passwordFailed = false
     @AppStorage("pointerSpeed") private var pointerSpeed = 2000.0
     @AppStorage("invertPointerX") private var invertX = false
     @AppStorage("invertPointerY") private var invertY = false
@@ -43,6 +46,25 @@ struct SettingsSheet: View {
                         Text("Mac screen")
                     } footer: {
                         Text("For the first three, the Mac makes a screen with the shape of this iPhone, so the picture has no bars. Your displays show the same picture for the session. Default is the sharpest.")
+                    }
+                    Section {
+                        if passwordSaved {
+                            LabeledContent("Mac password", value: "Saved")
+                            Button("Remove the password", role: .destructive) { MacPassword.remove(); passwordSaved = false }
+                        } else {
+                            SecureField("Mac login password", text: $password).textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
+                            Button("Save behind Face ID") {
+                                passwordSaved = MacPassword.save(password)
+                                passwordFailed = !passwordSaved
+                                password = ""
+                            }
+                            .disabled(password.isEmpty)
+                            if passwordFailed { Text("The iPhone did not save it. Face ID and a passcode must be on.").font(.footnote).foregroundStyle(.red) }
+                        }
+                    } header: {
+                        Text("Unlock the Mac")
+                    } footer: {
+                        Text("The Mac locks when a session ends. With the password saved, a session unlocks the Mac after Face ID, with one try. The password stays in the Keychain of this iPhone only. It is lost when you set up Face ID again.")
                     }
                 }
                 Section {

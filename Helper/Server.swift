@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import IOKit.pwr_mgt
 import Network
 import WingdeeKit
 
@@ -54,6 +55,7 @@ final class Server: ObservableObject {
         modules = stored ?? VoiceModule.defaults
         castTarget = UserDefaults.standard.string(forKey: "castTarget") ?? ""
         mic.recoverInput()
+        watchLock()
         start()
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -238,10 +240,37 @@ final class Server: ObservableObject {
         if clients.isEmpty { mic.stop() }
     }
 
+    /// One try for each lock: a wrong password must not lock the account by many tries.
+    private var unlockTried = false
+
+    private func unlock(_ password: String) {
+        guard screen.inSession, MacLock.locked, !unlockTried, !password.isEmpty else { Log.add("unlock refused: no session, not locked, or tried before"); return }
+        unlockTried = true
+        Log.add("unlock: typing the password at the lock screen")
+        // Wake the display, so the password field is there.
+        var assertion: IOPMAssertionID = 0
+        IOPMAssertionDeclareUserActivity("Wingdee unlock" as CFString, kIOPMUserActiveLocal, &assertion)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard MacLock.locked else { return }
+            Input.type(password)
+            Input.key(KeyStroke(code: 36, modifiers: []))
+        }
+    }
+
+    private func watchLock() {
+        let center = DistributedNotificationCenter.default()
+        center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in self?.sendHello() }
+        center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.unlockTried = false
+            self?.sendHello()
+        }
+        screen.onChange = { [weak self] in self?.sendHello() }
+    }
+
     func sendHello() {
         guard let port = udp?.port?.rawValue else { return }
         let away = Tailscale.address(in: Tailscale.localAddresses()).flatMap { address in tcp?.port.map { "\(address):\($0.rawValue)" } }
-        let hello = Command.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded, away: away, screenPort: remoteDesktop && screenAllowed ? screen.port : nil))
+        let hello = Command.hello(Hello(name: macName, udpPort: port, modules: modules.map(\.info), canCast: !castTarget.isEmpty, casting: casting, inputAllowed: accessibility, micReady: blackHoleLoaded, away: away, screenPort: remoteDesktop && screenAllowed ? screen.port : nil, locked: MacLock.locked))
         clients.values.forEach { $0.send(hello) }
     }
 
@@ -283,6 +312,7 @@ final class Server: ObservableObject {
         case let .scrollPhase(phase): Input.scrollPhase(phase)
         case .smartZoom: Input.gesture(22)
         case let .screenSize(width, height): screen.resize(CGSize(width: width, height: height))
+        case let .unlock(password): unlock(password)
         case .hello, .busy: break
         }
     }

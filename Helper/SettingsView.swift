@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var showPairing = false
     @AppStorage("privacyScreen") private var privacy = true
+    @AppStorage("inputLock") private var inputLock = true
+    @AppStorage("lockAtEnd") private var lockAtEnd = true
     @State private var appleTVs: [String] = []
     @State private var browser: NWBrowser?
 
@@ -46,6 +48,11 @@ struct SettingsView: View {
             Section {
                 Toggle("Allow remote desktop", isOn: $server.remoteDesktop)
                 Toggle("Dark displays in a session", isOn: $privacy).disabled(!server.remoteDesktop)
+                Toggle("Block this keyboard and trackpad in a session", isOn: $inputLock).disabled(!server.remoteDesktop)
+                Toggle("Lock the Mac when a session ends", isOn: $lockAtEnd).disabled(!server.remoteDesktop)
+                if server.remoteDesktop && inputLock {
+                    Text("At the Mac, hold Escape for 2 seconds to end a session and lock the Mac.").font(.caption).foregroundStyle(.secondary)
+                }
                 if server.remoteDesktop && !server.screenAllowed {
                     Label("Allow Screen Recording for Wingdee Helper in System Settings, then start the helper again.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Button("Open Screen Recording settings") {

@@ -57,6 +57,8 @@ struct RemoteView: View {
     @State private var screenSlot = CGSize.zero
     /// The Mac has the size of the picture. The stream starts after that, so the picture does not change shape at the start.
     @State private var sizeSent = false
+    /// One unlock try for each session.
+    @State private var unlockTried = false
     /// The Duo is half open, like a laptop.
     @State private var halfOpen = false
     /// The reach value when a drag on the resize handle started.
@@ -156,6 +158,17 @@ struct RemoteView: View {
         .animation(.snappy(duration: 0.25), value: status)
         .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }
         .onChange(of: editing) { if !editing { editScreen = false } }
+        // The Mac is at its lock screen in a session: Face ID, then the Mac types the password. One try.
+        .task(id: "\(screenSession) \(remote.hello?.locked == true) \(screen.aspect != nil)") {
+            guard screenSession else { unlockTried = false; return }
+            guard remote.hello?.locked == true, screen.aspect != nil, !unlockTried, MacPassword.saved else { return }
+            unlockTried = true
+            guard let password = await MacPassword.read() else { show("No Face ID: type the Mac password with the keyboard"); return }
+            guard screenSession, remote.hello?.locked == true else { return }
+            remote.send(.unlock(password: password))
+            try? await Task.sleep(for: .seconds(6))
+            if screenSession, remote.hello?.locked == true { show("The Mac did not unlock. Type the password with the keyboard.") }
+        }
         // No endless wait for a picture that will not come.
         .onChange(of: screen.closed) {
             guard screen.closed, screenSession else { return }

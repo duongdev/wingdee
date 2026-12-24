@@ -100,7 +100,24 @@ enum Brightness {
         }
     }
 
+    private static var peekEnd: DispatchWorkItem?
+
+    /// A person touched the keyboard of the Mac in a session: light the displays for a moment, so the text on the cover can be read. The cover hides the session.
+    @MainActor static func peek() {
+        guard let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double], !saved.isEmpty, !Cover.windowIDs.isEmpty else { return }
+        for display in saved.keys { if let id = CGDirectDisplayID(display) { _ = set?(id, 0.5) } }
+        peekEnd?.cancel()
+        let end = DispatchWorkItem {
+            // Still in a session: dark again.
+            guard let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] else { return }
+            for display in saved.keys { if let id = CGDirectDisplayID(display) { _ = set?(id, 0) } }
+        }
+        peekEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: end)
+    }
+
     static func restore() {
+        peekEnd?.cancel()
         guard let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double], !saved.isEmpty else { return }
         for (display, value) in saved { if let id = CGDirectDisplayID(display) { _ = set?(id, Float(value)) } }
         UserDefaults.standard.removeObject(forKey: key)
@@ -145,6 +162,17 @@ enum Cover {
                 window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
                 window.isReleasedWhenClosed = false
                 window.hasShadow = false
+                // Not on the phone: the capture leaves this window out.
+                let hint = NSTextField(wrappingLabelWithString: "This Mac is in a remote session.\nHold Escape for 2 seconds to end it and lock the Mac.")
+                hint.alignment = .center
+                hint.textColor = NSColor(white: 1, alpha: 0.6)
+                hint.font = .systemFont(ofSize: 15, weight: .medium)
+                hint.translatesAutoresizingMaskIntoConstraints = false
+                if let content = window.contentView {
+                    content.addSubview(hint)
+                    NSLayoutConstraint.activate([hint.centerXAnchor.constraint(equalTo: content.centerXAnchor), hint.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+                                                 hint.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, multiplier: 0.8)])
+                }
                 windows.append(window)
             }
             windows[index].setFrame(screen.frame, display: true)
