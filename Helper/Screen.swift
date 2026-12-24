@@ -129,6 +129,11 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         rateTimer?.invalidate()
         rateTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self, self.viewer != nil else { return }
+            // The input lock must hold for all of the session. The system can turn it off; one try to get it back, then the session ends and the Mac locks.
+            if UserDefaults.standard.object(forKey: "inputLock") as? Bool ?? true, !InputLock.shared.isOn {
+                InputLock.shared.start()
+                if !InputLock.shared.isOn { Log.add("the input lock went away: the session ends"); self.viewer?.cancel(); return }
+            }
             let fresh = self.lag.flatMap { Date().timeIntervalSince($0.at) < 3 ? $0.ms : nil }
             let changed = self.rate.report(lag: fresh, backlog: self.dropping ? 9 : self.worstBacklog, now: Date().timeIntervalSinceReferenceDate)
             self.worstBacklog = 0
