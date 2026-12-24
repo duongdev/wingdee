@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import WingdeeKit
@@ -75,8 +76,10 @@ enum Brightness {
     private static let set = dlsym(library, "DisplayServicesSetBrightness").map { unsafeBitCast($0, to: Set.self) }
 
     /// Every real display that is on, in a session with or without a virtual display.
+    static var on: Bool { UserDefaults.standard.object(forKey: "privacyScreen") as? Bool ?? true }
+
     static func dimAll(except virtual: CGDirectDisplayID?) {
-        guard UserDefaults.standard.object(forKey: "privacyScreen") as? Bool ?? true else { return }
+        guard on else { return }
         var count: UInt32 = 0
         var online = [CGDirectDisplayID](repeating: 0, count: 16)
         CGGetOnlineDisplayList(16, &online, &count)
@@ -102,5 +105,50 @@ enum Brightness {
         for (display, value) in saved { if let id = CGDirectDisplayID(display) { _ = set?(id, Float(value)) } }
         UserDefaults.standard.removeObject(forKey: key)
         Log.add("display brightness is back")
+    }
+}
+
+/// Privacy screen, the strong part: a black window over every screen. The capture leaves it out, so the phone gets the desktop and the displays show black at any brightness.
+/// The window goes away with the process, so a crash cannot leave the Mac covered.
+@MainActor
+enum Cover {
+    private static var windows: [NSWindow] = []
+    private static var watch: NSObjectProtocol?
+    static var windowIDs: Set<CGWindowID> { Set(windows.map { CGWindowID($0.windowNumber) }) }
+
+    static func show() {
+        guard Brightness.on else { return }
+        layout()
+        // A display that comes or goes (the virtual display at a change of posture) must not leave a screen open.
+        if watch == nil {
+            watch = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { if !windows.isEmpty { layout() } }
+            }
+        }
+    }
+
+    static func hide() {
+        windows.forEach { $0.orderOut(nil) }
+        windows = []
+    }
+
+    private static func layout() {
+        let screens = NSScreen.screens
+        while windows.count > screens.count { windows.removeLast().orderOut(nil) }
+        for (index, screen) in screens.enumerated() {
+            if index == windows.count {
+                let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.backgroundColor = .black
+                window.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+                // The input of the phone must reach what is under it.
+                window.ignoresMouseEvents = true
+                window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+                window.isReleasedWhenClosed = false
+                window.hasShadow = false
+                windows.append(window)
+            }
+            windows[index].setFrame(screen.frame, display: true)
+            windows[index].orderFrontRegardless()
+        }
     }
 }

@@ -7,6 +7,8 @@ import WingdeeKit
 final class ScreenStream: ObservableObject {
     /// Width divided by height of the Mac screen. Nil until the first key frame.
     @Published var aspect: CGFloat?
+    /// The Mac closed the stream: another phone took the screen, or remote desktop went off.
+    @Published var closed = false
     let layer = AVSampleBufferDisplayLayer()
     private var connection: NWConnection?
     private var reader = VideoFrameReader()
@@ -17,6 +19,7 @@ final class ScreenStream: ObservableObject {
 
     func start(host: NWEndpoint.Host, port: UInt16, key: Data) {
         stop()
+        closed = false
         guard let port = NWEndpoint.Port(rawValue: port) else { return }
         let connection = NWConnection(host: host, port: port, using: Secure.parameters(key: key, udp: false))
         connection.stateUpdateHandler = { [weak self, weak connection] state in
@@ -25,7 +28,7 @@ final class ScreenStream: ObservableObject {
             case .failed, .waiting:
                 Log.add("screen connection: \(state)")
                 // The remote view starts it again when the Mac says hello again.
-                if let self, self.connection === connection { self.stop() }
+                if let self, self.connection === connection { self.stop(); self.closed = true }
             default: break
             }
         }
@@ -51,7 +54,7 @@ final class ScreenStream: ObservableObject {
                 guard let frames = self.reader.push(data) else { self.stop(); return }
                 frames.forEach(self.show)
             }
-            if isComplete || error != nil { self.stop() } else { self.receive(connection) }
+            if isComplete || error != nil { self.stop(); self.closed = true } else { self.receive(connection) }
         }
     }
 

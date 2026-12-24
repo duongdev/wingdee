@@ -156,6 +156,12 @@ struct RemoteView: View {
         .animation(.snappy(duration: 0.25), value: status)
         .overlay { if screenSession || (editing && editScreen) { sessionView.transition(.opacity) } }
         .onChange(of: editing) { if !editing { editScreen = false } }
+        // No endless wait for a picture that will not come.
+        .onChange(of: screen.closed) {
+            guard screen.closed, screenSession else { return }
+            screenSession = false; sessionKeys = false
+            show("The Mac ended the screen session")
+        }
         .onChange(of: "\(screenSession) \(screenOn) \(remote.hello?.screenPort ?? 0) \(remote.connected)", initial: true) { watchScreen() }
         // Above the full screen trackpad: the countdown must always show.
         .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }

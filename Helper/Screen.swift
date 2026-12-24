@@ -89,7 +89,8 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         let size = ok ? CGSize(width: Int(size.width) / 2 * 2, height: Int(size.height) / 2 * 2) : .zero
         guard size != wanted else { return }
         wanted = size
-        if viewer != nil { endCapture(); capture() }
+        // The displays stay dark between the two: a change of posture must not show the screen for a moment.
+        if viewer != nil { endCapture(keepDark: true); capture() }
     }
 
     private func capture() {
@@ -113,6 +114,16 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 virtual?.activate()
                 // Before the first frame goes out, also when the phone asked for the Mac display as it is.
                 Brightness.dimAll(except: virtual?.id)
+                Cover.show()
+                // The cover must be in the list, so the capture can leave it out. Without that the phone gets black: then no cover.
+                var covers: [SCWindow] = []
+                let ids = Cover.windowIDs
+                for _ in 0..<10 where covers.count < ids.count {
+                    covers = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false).windows.filter { ids.contains($0.windowID) }
+                    if covers.count < ids.count { try await Task.sleep(for: .milliseconds(100)) }
+                }
+                if covers.count < ids.count { Log.add("the capture does not list the cover: no cover in this session"); Cover.hide(); covers = [] }
+                guard run == self.run, viewer != nil, stream == nil else { return }
                 let mode = CGDisplayCopyDisplayMode(display.displayID)
                 var width = mode?.pixelWidth ?? display.width, height = mode?.pixelHeight ?? display.height
                 // A real display can be very large. The virtual one already has the size the phone asked for.
@@ -124,7 +135,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                 config.showsCursor = true
                 config.queueDepth = 3
-                let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: self)
+                let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: covers), configuration: config, delegate: self)
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
                 self.stream = stream
                 try await stream.startCapture()
@@ -135,16 +146,17 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 stream = nil
                 virtual = nil
                 Brightness.restore()
+                Cover.hide()
                 viewer?.cancel()
             }
         }
     }
 
-    private func endCapture() {
+    private func endCapture(keepDark: Bool = false) {
         run += 1
         // The real displays stop the mirror and the virtual display goes away.
         virtual = nil
-        Brightness.restore()
+        if !keepDark { Brightness.restore(); MainActor.assumeIsolated { Cover.hide() } }
         guard let stream else { return }
         self.stream = nil
         stream.stopCapture { _ in }
