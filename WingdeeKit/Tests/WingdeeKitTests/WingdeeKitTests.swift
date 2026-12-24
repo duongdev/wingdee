@@ -225,3 +225,19 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(run(push: -1.5, brake: -2, profile: away ?? .standard).isEmpty)
     #expect(run(push: -1.5, brake: -2).count == 1)
 }
+
+@Test func featuresFormOneValidList() {
+    #expect(Set(Features.all.map(\.id)).count == Features.all.count)
+    for feature in Features.all where feature.needs != nil { #expect(Features.feature(feature.needs) != nil) }
+
+    let store = UserDefaults(suiteName: "features-test")!
+    store.removePersistentDomain(forName: "features-test")
+    #expect(Features.isOn(Features.voice, in: store))
+    #expect(!Features.isOn(Features.raiseToTalk, in: store))
+    store.set(true, forKey: Features.raiseToTalk.id)
+    #expect(Features.isOn(Features.raiseToTalk, in: store))
+    // A feature is off when the feature it needs is off, and its own switch keeps its value.
+    store.set(false, forKey: Features.voice.id)
+    #expect(!Features.isOn(Features.raiseToTalk, in: store))
+    #expect(Features.isSet(Features.raiseToTalk, in: store))
+}

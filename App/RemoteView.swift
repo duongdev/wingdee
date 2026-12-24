@@ -29,6 +29,8 @@ struct RemoteView: View {
     @AppStorage("raiseToTalk") private var raiseToTalk = false
     @AppStorage("keysLow") private var keysLow = false
     @AppStorage("pushToSend") private var pushToSend = false
+    @AppStorage("voice") private var voiceOn = true
+    @AppStorage("airPointer") private var pointOn = true
     @State private var sendGesture = SendGesture()
     /// The send gesture was found. Enter goes to the Mac when the countdown ends.
     @State private var sending: Task<Void, Never>?
@@ -42,7 +44,8 @@ struct RemoteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
-    private var modules: [VoiceModuleInfo] { (remote.hello?.modules ?? []) + [Dictation.module] }
+    /// Empty with the voice feature off: then there is no talk button, no module menu and no raise to talk.
+    private var modules: [VoiceModuleInfo] { voiceOn ? (remote.hello?.modules ?? []) + [Dictation.module] : [] }
     private var module: VoiceModuleInfo? { modules.first { $0.id == moduleID } ?? modules.first }
     private var talking: Bool { talkingModule != nil }
     /// The user moved the talk button to another place. Then the bottom row has only the point button.
@@ -96,7 +99,7 @@ struct RemoteView: View {
                                 if !stripInColumn { stripColumn.frame(width: 52) }
                             }
                             if editing || !shown(layout[.below], keyboard: compact).isEmpty { padRow(.below, height: 52, keyboard: compact) }
-                            holdRow.disabled(editing).opacity(editing ? 0.35 : 1)
+                            if pointOn || (module != nil && !talkMoved) { holdRow.disabled(editing).opacity(editing ? 0.35 : 1) }
                         }
                         // Upright and unfolded, the keys take the top, so the controls get less.
                         .frame(height: max(300, (geo.size.height - 80) * reach * (!compact && !wide ? 0.72 : 1)))
@@ -135,7 +138,9 @@ struct RemoteView: View {
         }
         .onChange(of: keepAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         // Only while the remote is in use: the sensor turns the screen off when something is near it.
-        .onChange(of: raiseToTalk && phase == .active && !editing, initial: true) { _, on in UIDevice.current.isProximityMonitoringEnabled = on }
+        .onChange(of: voiceOn) { _, on in if !on { endTalk() } }
+        .onChange(of: pointOn) { _, on in if !on { stopPointing(click: false) } }
+        .onChange(of: raiseToTalk && voiceOn && phase == .active && !editing, initial: true) { _, on in UIDevice.current.isProximityMonitoringEnabled = on }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.proximityStateDidChangeNotification)) { _ in
             if UIDevice.current.proximityState { raise() } else if raised { raised = false; endTalk(); Haptic.talkOff() }
         }
@@ -383,8 +388,8 @@ struct RemoteView: View {
     private var holdRow: some View {
         GeometryReader { row in
             HStack(spacing: 8) {
-                if let module, !talkMoved { talkButton(module).frame(width: (row.size.width - 8) * 0.42) }
-                HoldButton(
+                if let module, !talkMoved { talkButton(module).frame(width: pointOn ? (row.size.width - 8) * 0.42 : nil) }
+                if pointOn { HoldButton(
                     title: "Hold to point", subtitle: "Tap to click",
                     activeTitle: pointLocked ? "Pointer locked" : "Pointing", activeSubtitle: pointLocked ? "Tap to stop" : "Release to stop · slide up to lock",
                     tint: Theme.point, onTint: Theme.onPoint, isOn: pointing, pressToggles: false,
@@ -400,7 +405,7 @@ struct RemoteView: View {
                     release: {
                         if skipPointRelease { skipPointRelease = false } else if !pointLocked { stopPointing(click: true) }
                     }
-                )
+                ) }
             }
         }
         .frame(height: 108)
