@@ -23,8 +23,8 @@ struct HoldButton: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(isOn ? activeTitle : title).font(.headline.weight(.bold))
-            Text(isOn ? activeSubtitle : subtitle).font(.caption.weight(.medium)).lineLimit(1)
+            Text(isOn ? activeTitle : title).font(.headline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(isOn ? activeSubtitle : subtitle).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, minHeight: 108)
         .foregroundStyle(isOn ? onTint : Theme.text)

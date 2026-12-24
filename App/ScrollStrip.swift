@@ -27,6 +27,7 @@ struct ScrollStrip: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
+                    if !active { remote.stopGlide() }
                     let delta = value.translation.height - last
                     last = value.translation.height
                     active = true
@@ -35,7 +36,10 @@ struct ScrollStrip: View {
                     sinceTick += abs(delta)
                     if sinceTick > 22 { sinceTick = 0; Haptic.tick() }
                 }
-                .onEnded { _ in last = 0; active = false }
+                .onEnded { value in
+                    last = 0; active = false
+                    remote.glide(dx: 0, dy: value.velocity.height * 3)
+                }
         )
         .accessibilityElement()
         .accessibilityLabel("Scroll")

@@ -25,7 +25,17 @@ struct VoiceModule: Codable, Identifiable, Equatable {
 enum ModuleRunner {
     static func run(_ text: String) {
         switch ModuleAction(text) {
-        case .url(let url): NSWorkspace.shared.open(url)
+        case .url(let url):
+            // The app that handles the URL must not come to the front: dictated text goes to the app the user is in.
+            let front = NSWorkspace.shared.frontmostApplication
+            let quiet = NSWorkspace.OpenConfiguration()
+            quiet.activates = false
+            NSWorkspace.shared.open(url, configuration: quiet) { _, _ in
+                // Some apps come to the front by themselves. Give the focus back.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    if let front, NSWorkspace.shared.frontmostApplication != front { front.activate() }
+                }
+            }
         case .keys(let strokes):
             for (index, stroke) in strokes.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(index)) { Input.key(stroke) }

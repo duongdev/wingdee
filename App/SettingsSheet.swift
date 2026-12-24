@@ -8,21 +8,33 @@ struct SettingsSheet: View {
     @AppStorage("pointerSpeed") private var pointerSpeed = 2000.0
     @AppStorage("invertPointerX") private var invertX = false
     @AppStorage("invertPointerY") private var invertY = false
+    @AppStorage("pointerSteady") private var steady = 0.6
+    @AppStorage("scrollMomentum") private var momentum = true
+    @AppStorage("reach") private var reach = 0.74
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Trackpad") {
+                Section {
+                    LabeledContent("Controls height") { Slider(value: $reach, in: 0.55...1) }
+                } header: {
+                    Text("Reach")
+                } footer: {
+                    Text("How far up the screen the trackpad and buttons go. Make it lower if your thumb cannot reach the top of the trackpad.")
+                }
+                Section("Trackpad and scroll") {
                     LabeledContent("Speed") { Slider(value: $trackpadSpeed, in: 0.5...4) }
+                    Toggle("Smooth scroll with momentum", isOn: $momentum)
                 }
                 Section {
                     LabeledContent("Speed") { Slider(value: $pointerSpeed, in: 500...6000) }
+                    LabeledContent("Stabilize") { Slider(value: $steady, in: 0...1) }
                     Toggle("Invert left and right", isOn: $invertX)
                     Toggle("Invert up and down", isOn: $invertY)
                 } header: {
                     Text("Pointer")
                 } footer: {
-                    Text("Hold “Hold to point” and turn your wrist. If the cursor goes the wrong way, set an invert switch.")
+                    Text("Hold “Hold to point” and turn your wrist. If the cursor goes the wrong way, set an invert switch. Stabilize removes hand shake: more is steadier, but slow moves travel less.")
                 }
                 Section("Mac") {
                     LabeledContent("Paired with", value: remote.link?.name ?? "None")

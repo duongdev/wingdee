@@ -49,6 +49,12 @@ struct Trackpad: UIViewRepresentable {
         }
 
         @objc func scroll(_ pan: UIPanGestureRecognizer) {
+            if pan.state == .began { remote.stopGlide() }
+            if pan.state == .ended {
+                let v = pan.velocity(in: pan.view)
+                remote.glide(dx: v.x * 2, dy: v.y * 2)
+                return
+            }
             let t = pan.translation(in: pan.view)
             pan.setTranslation(.zero, in: pan.view)
             // 2 is the scroll gain, set by feel.
@@ -57,7 +63,7 @@ struct Trackpad: UIViewRepresentable {
             if scrolled > 22 { scrolled = 0; Haptic.tick() }
         }
 
-        @objc func tap() { remote.click(.left); Haptic.tap() }
+        @objc func tap() { remote.stopGlide(); remote.click(.left); Haptic.tap() }
         @objc func rightTap() { remote.click(.right); Haptic.firm() }
 
         @objc func drag(_ press: UILongPressGestureRecognizer) {

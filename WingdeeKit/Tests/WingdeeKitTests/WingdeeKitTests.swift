@@ -133,3 +133,21 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     let meta = channel.connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
     return meta.map { sec_protocol_metadata_get_negotiated_tls_ciphersuite($0.securityProtocolMetadata).rawValue }
 }
+
+@Test func pointerFilterCutsTremorAndKeepsRealMoves() {
+    let dt = 0.01
+    // Tremor: 8 Hz, 0.1 rad/s. Compare how far the cursor swings with and without the filter.
+    func swing(_ strength: Double) -> Double {
+        var filter = PointerFilter(strength: strength), position = 0.0, low = 0.0, high = 0.0
+        for step in 0..<300 {
+            position += filter.filter(0.1 * sin(2 * .pi * 8 * Double(step) * dt), dt: dt) * dt
+            low = min(low, position); high = max(high, position)
+        }
+        return high - low
+    }
+    #expect(swing(0.6) < swing(0) * 0.35)
+    // A steady, fast turn keeps most of its speed.
+    var filter = PointerFilter(strength: 0.6), last = 0.0
+    for _ in 0..<100 { last = filter.filter(1.5, dt: dt) }
+    #expect(last > 1.5 * 0.9)
+}
