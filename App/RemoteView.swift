@@ -106,6 +106,20 @@ struct RemoteView: View {
             Text(remote.connected ? (remote.latencyMs.map { "\($0) ms" } ?? "") : "Searching…")
                 .font(.footnote).foregroundStyle(Theme.muted)
             Spacer(minLength: 8)
+            // Changed seldom, so it is at the top and not in the thumb area.
+            if let module, modules.count > 1 {
+                Menu {
+                    Picker("Voice module", selection: Binding(get: { module.id }, set: { moduleID = $0; Haptic.tick() })) {
+                        ForEach(modules) { Text($0.name).tag($0.id) }
+                    }
+                } label: {
+                    Label(module.name, systemImage: "mic.fill").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        .padding(.horizontal, 14).frame(height: 44)
+                        .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                }
+                .disabled(talking)
+                .accessibilityLabel("Voice module, \(module.name)")
+            }
             if remote.hello?.canCast == true {
                 let on = remote.hello?.casting == true
                 Button { remote.send(.cast(on: !on)); Haptic.firm() } label: {
@@ -199,12 +213,6 @@ struct RemoteView: View {
                 if module.canCancel {
                     Button { remote.send(.voiceCancel(id: module.id)); endTalk(); Haptic.firm() } label: { smallLabel("Stop", caption: module.name) }
                         .accessibilityLabel("Stop \(module.name)")
-                }
-                if modules.count > 1 {
-                    Menu {
-                        ForEach(modules) { item in Button(item.name) { moduleID = item.id; Haptic.tick() } }
-                    } label: { smallLabel(module.name, caption: "Voice") }
-                    .accessibilityLabel("Voice module, \(module.name)")
                 }
             }
             small("Right click") { remote.click(.right) }
