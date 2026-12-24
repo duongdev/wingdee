@@ -22,6 +22,10 @@ Made on 2026-12-24.
 - **Never locked:** pairing, security settings, accessibility, and the cancel of the send countdown.
 - **No free shell commands from the phone.** A script runs only through a macOS Shortcut.
 
+## Order change
+
+On 2026-12-24, after slices 01 to 03 were built, the owner moved remote desktop (slice 14) to be next: the owner needs it now. It is no longer blocked by the store release. Slices 04 to 13 come after it, in their order.
+
 ## Phase 1: the sofa (Mac and TV in the same room)
 
 | Slice | What | Why here |

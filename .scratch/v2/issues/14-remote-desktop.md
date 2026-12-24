@@ -1,7 +1,7 @@
 # Remote desktop: use the Mac from far away
 
 Status: needs-triage
-Blocked by: 13
+Blocked by: none
 
 See the Mac screen on the phone and control it from outside the home network. This is a new product area and needs its own spec before any code.
 
