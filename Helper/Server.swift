@@ -233,6 +233,7 @@ final class Server: ObservableObject {
         case let .voice(id, on): voice(id: id, on: on)
         case let .voiceCancel(id):
             guard let module = modules.first(where: { $0.id == id }) else { return }
+            Log.add("voice \(module.name): stop button, action \(module.cancel)")
             // Stop ends the conversation, so the Mac gets its own microphone back.
             if activeModule == nil || activeModule == id { activeModule = nil; mic.stop() }
             ModuleRunner.run(module.cancel)

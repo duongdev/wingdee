@@ -78,15 +78,18 @@ enum Input {
     }
 
     static func key(_ stroke: KeyStroke) {
+        key(stroke, down: true)
+        key(stroke, down: false)
+    }
+
+    static func key(_ stroke: KeyStroke, down: Bool) {
         var flags: CGEventFlags = []
         if stroke.modifiers.contains(.command) { flags.insert(.maskCommand) }
         if stroke.modifiers.contains(.shift) { flags.insert(.maskShift) }
         if stroke.modifiers.contains(.option) { flags.insert(.maskAlternate) }
         if stroke.modifiers.contains(.control) { flags.insert(.maskControl) }
-        for down in [true, false] {
-            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: stroke.code, keyDown: down) else { continue }
-            event.flags = flags
-            event.post(tap: .cghidEventTap)
-        }
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: stroke.code, keyDown: down) else { return }
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
     }
 }

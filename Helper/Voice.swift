@@ -38,7 +38,10 @@ enum ModuleRunner {
             }
         case .keys(let strokes):
             for (index, stroke) in strokes.enumerated() {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(index)) { Input.key(stroke) }
+                // Timed like a finger: 40 ms down, 180 ms between keys. Apps that wait for a double tap (Skydive: esc esc) ignore keys with no time between them.
+                let at = DispatchTime.now() + 0.18 * Double(index)
+                DispatchQueue.main.asyncAfter(deadline: at) { Input.key(stroke, down: true) }
+                DispatchQueue.main.asyncAfter(deadline: at + 0.04) { Input.key(stroke, down: false) }
             }
         case .some(.none), nil: break
         }

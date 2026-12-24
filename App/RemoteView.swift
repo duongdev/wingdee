@@ -104,7 +104,8 @@ struct RemoteView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Circle().fill(remote.connected ? Theme.ok : Theme.muted).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1)
+            // The name gives way first. The latency and the buttons keep their size, so nothing jumps when a number changes.
+            Text(remote.hello?.name ?? remote.link?.name ?? "Mac").font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(-1)
             if remote.connected { LatencyText(stats: remote.stats) } else { Text("Searching…").font(.footnote).foregroundStyle(Theme.muted) }
             Spacer(minLength: 8)
             // Changed seldom, so it is at the top and not in the thumb area.
@@ -114,7 +115,7 @@ struct RemoteView: View {
                         ForEach(modules) { Text($0.name).tag($0.id) }
                     }
                 } label: {
-                    Label(module.name, systemImage: "mic.fill").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Label(module.name, systemImage: "mic.fill").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
                         .padding(.horizontal, 14).frame(height: 44)
                         .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line))
                 }
@@ -318,6 +319,7 @@ private struct LatencyText: View {
 
     var body: some View {
         Text(stats.latencyMs.map { "\($0) ms" } ?? "").font(.footnote).foregroundStyle(Theme.muted).monospacedDigit()
+            .lineLimit(1).frame(width: 52, alignment: .leading)
     }
 }
 
