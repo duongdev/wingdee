@@ -11,6 +11,8 @@ struct KeyboardPanel: View {
     @State private var text = ""
     @State private var latched: Modifiers = []
     @State private var clearing = false
+    /// The modifiers of the key that is held now: its repeats must use the same ones.
+    @State private var heldModifiers: Modifiers = []
     @FocusState private var focused: Bool
 
     private static let keys: [(cap: String, name: String, code: UInt16?, modifier: Modifiers?)] = [
@@ -45,16 +47,21 @@ struct KeyboardPanel: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
                 ForEach(Self.keys, id: \.name) { key in
                     let on = key.modifier.map(latched.contains) ?? false
-                    Button {
-                        if let modifier = key.modifier { latched.formSymmetricDifference(modifier); Haptic.tick() } else if let code = key.code { press(code); Haptic.tap() }
-                    } label: {
-                        Text(key.cap).font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .foregroundStyle(on ? Theme.ground : Theme.text)
-                            .background(on ? Theme.text : Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
+                    let cap = Text(key.cap).font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(on ? Theme.ground : Theme.text)
+                        .background(on ? Theme.text : Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
+                    Group {
+                        if let modifier = key.modifier {
+                            Button { latched.formSymmetricDifference(modifier); Haptic.tick() } label: { cap }.buttonStyle(.plain)
+                        } else if let code = key.code {
+                            RepeatButton { isRepeat in
+                                if !isRepeat { heldModifiers = latched; latched = [] }
+                                remote.send(.key(code: code, modifiers: heldModifiers))
+                            } label: { cap }
+                        }
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel(key.name)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }

@@ -185,7 +185,7 @@ struct RemoteView: View {
     }
 
     private func quickKey(_ cap: String, _ name: String, _ code: UInt16, _ modifiers: Modifiers) -> some View {
-        Button { remote.send(.key(code: code, modifiers: modifiers)); Haptic.tap() } label: {
+        RepeatButton { _ in remote.send(.key(code: code, modifiers: modifiers)) } label: {
             Text(cap).font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(Theme.text)
