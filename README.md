@@ -21,7 +21,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 ## Features
 
 - **Trackpad.** Move, tap to click, two-finger tap for right click, press and hold to drag, two-finger scroll.
-- **Air pointer.** Hold a button and turn your wrist to move the cursor, like a presentation remote. A stabilizer removes hand shake. Slide your thumb up on the button to lock the pointer on, and tap the button to stop.
+- **Air pointer.** Hold a button and turn your wrist to move the cursor, like a presentation remote. A stabilizer removes hand shake. Slide your thumb up on the button to lock the pointer on, and tap the button to stop. While it is locked, a tap on the trackpad is a click, and a phone that lies flat does not move the cursor.
 - **Scroll strip.** A tall strip for the thumb, with momentum that stops the moment you touch it again.
 - **Keyboard.** Text goes to the Mac as you type, with any iPhone keyboard or language. Arrow, modifier and quick keys repeat while held. Text is typed past an input method on the Mac (Vietnamese Telex, Pinyin), so it arrives as you wrote it.
 - **Voice modules.** Hold a button to talk to a voice tool on the Mac. The phone microphone becomes the Mac microphone, so you do not need to be near the Mac. Modules are data, not code: each one is a name plus a URL or key sequence for start, stop and cancel. Skydive and Spokenly are included.
@@ -29,7 +29,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 - **One-hand layout.** All main controls sit in reach of the right thumb. The layout changes for a folded and an unfolded iPhone Duo.
 - **Your own buttons.** An edit mode on the remote, like the Home Screen: drag buttons between four places (above and below the trackpad, above and below the scroll strip), add or remove keys and shortcuts (copy, paste, undo, zoom in and out, and more), make a button wide, move the talk button, and drag the trackpad edge to change its height. The rows above and below the trackpad can have more lines: drag a button to the line you want. The keyboard view has the same edit mode for its keys. A setting puts the keyboard view at the bottom, in reach of the left thumb on an unfolded iPhone Duo.
 - **Raise to talk.** Bring the top of the iPhone to your mouth to talk, and move it away to stop. It uses the proximity sensor, so the screen is off while you talk. Start and stop each have their own haptic pattern, and talk stops by itself after 10 seconds with no voice. This is a setting, off by default.
-- **Push to send.** After a talk, push the iPhone away and stop it suddenly to press Return on the Mac. A 2-second countdown covers the screen first, and a tap anywhere cancels. You teach the app your own gesture with six samples. This is a setting, off by default.
+- **Push to send.** After a talk, push the iPhone away and stop it suddenly to press Return on the Mac. A 2-second countdown covers the screen first, and a tap anywhere cancels. You teach the app your own gesture with six samples: it learns how strong, how fast and in which direction you push, so a move the other way does nothing. You set how long after a talk the gesture works, or no limit. This is a setting, off by default.
 - **Screen stays on.** The iPhone does not lock by itself while the remote is open. This is a setting.
 - **Cast button (experimental).** Starts or stops screen mirroring to an Apple TV that you select in the helper.
 - **Control Center button.** Opens the remote from Control Center or the Lock Screen.
@@ -144,6 +144,7 @@ To read the log of both apps on the Mac:
 - Dictation types a phrase when it is finished (at a pause), not word by word.
 - Voice audio has no jitter buffer. On a weak Wi-Fi, lost or late packets are heard as cuts. The helper log shows the gaps of each talk.
 - Raise to talk needs the top of the iPhone near your mouth, and iOS reports the sensor only in portrait. The distance is fixed by the sensor; an app cannot change it.
+- Push to send learns the direction relative to the phone. Hold the phone the same way when you teach the gesture and when you use it.
 - English interface only.
 
 ## Contributing
