@@ -18,7 +18,8 @@ struct VoiceModule: Codable, Identifiable, Equatable {
     static let defaults = [
         // Stop is empty: release only closes the microphone, so Skydive finishes the request. Cancel stops Skydive.
         VoiceModule(id: "skydive", name: "Skydive", start: "ctrl+space", stop: "", cancel: "esc esc"),
-        VoiceModule(id: "spokenly", name: "Spokenly", start: "spokenly://start", stop: "spokenly://stop"),
+        // The hands-free shortcut of Wispr Flow on a keyboard with no Fn key. One press starts, the next one stops.
+        VoiceModule(id: "wisprflow", name: "Wispr Flow", start: "ctrl+opt+space", stop: "ctrl+opt+space", cancel: "esc"),
     ]
 }
 

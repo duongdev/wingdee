@@ -4,7 +4,7 @@
 
 <h1 align="center">Wingdee</h1>
 
-<p align="center">Control a Mac from the sofa with an iPhone: trackpad, air pointer, keyboard and voice.</p>
+<p align="center">Control a Mac from the sofa with an iPhone: trackpad, air pointer, keyboard and voice. Talk to Wispr Flow, ChatGPT or Mac dictation from the phone microphone.</p>
 
 <p align="center">
   <img src="docs/images/remote.png" width="200" alt="The remote on a folded iPhone Duo: quick keys, trackpad, scroll strip with the talk button and two keys, and the point button">
@@ -26,7 +26,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 - **Air pointer.** Hold a button and turn your wrist to move the cursor, like a presentation remote. A stabilizer removes hand shake. Slide your thumb up on the button to lock the pointer on, and tap the button to stop. While it is locked, a tap on the trackpad is a click, and a phone that lies flat does not move the cursor.
 - **Scroll strip.** A tall strip for the thumb, with momentum that stops the moment you touch it again.
 - **Keyboard.** Text goes to the Mac as you type, with any iPhone keyboard or language. Arrow, modifier and quick keys repeat while held. Text is typed past an input method on the Mac (Vietnamese Telex, Pinyin), so it arrives as you wrote it.
-- **Voice modules.** Hold a button to talk to a voice tool on the Mac. The phone microphone becomes the Mac microphone, so you do not need to be near the Mac. Modules are data, not code: each one is a name plus a URL or key sequence for start, stop and cancel. Skydive and Spokenly are included.
+- **Voice modules.** Hold a button to talk to a voice tool on the Mac. The phone microphone becomes the Mac microphone, so you do not need to be near the Mac. Modules are data, not code: each one is a name plus a URL or key sequence for start, stop and cancel. Wispr Flow and Skydive are included, and you can add others such as Spokenly or superwhisper.
 - **Dictation.** A built-in voice module that needs nothing on the Mac: the iPhone turns your speech into text and types it on the Mac as you talk. The language is a setting in the app. Recognition stays on the iPhone when the language allows it; for other languages iOS sends the audio to Apple.
 - **One-hand layout.** All main controls sit in reach of the right thumb. The layout changes for a folded and an unfolded iPhone Duo.
 - **Your own buttons.** An edit mode on the remote, like the Home Screen: drag buttons between four places (above and below the trackpad, above and below the scroll strip), add or remove keys and shortcuts (copy, paste, undo, zoom in and out, and more), make a button wide, move the talk button, and drag the trackpad edge to change its height. The rows above and below the trackpad can have more lines: drag a button to the line you want. The keyboard view has the same edit mode for its keys. A setting puts the keyboard view at the bottom, in reach of the left thumb on an unfolded iPhone Duo.
@@ -78,7 +78,7 @@ The helper opens a setup guide at first start. It has five steps, and it updates
 4. **Voice (optional).** Click "Install voice driver". This downloads [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), checks its hash and signature, and installs it with one admin password prompt. No restart is necessary.
 5. **Cast (optional).** Type the exact name of your Apple TV.
 
-If you use a voice tool that has its own microphone setting (Spokenly, for example), set it to the system default input. A tool that is fixed to the MacBook microphone does not hear the phone.
+If you use a voice tool that has its own microphone setting (Wispr Flow or Spokenly, for example), set it to the system default input. A tool that is fixed to the MacBook microphone does not hear the phone.
 
 ## How it works
 
@@ -102,10 +102,10 @@ touches, motion, text, microphone            CGEvent: cursor, clicks, scroll, ke
 
 ### Voice modules
 
-A module has three actions: on start, on stop, and cancel. Each action is empty, a URL (`spokenly://start`), or a key sequence (`ctrl+space`, `esc esc`). A module can be "hold to talk" or "tap to start and stop", and it can use the phone microphone or not. Edit modules in the helper Settings. The phone gets the list from the helper.
+A module has three actions: on start, on stop, and cancel. Each action is empty, a URL (`spokenly://start`), or a key sequence (`ctrl+space`, `esc esc`). A module can be "hold to talk" or "tap to start and stop", and it can use the phone microphone or not. The Wispr Flow module presses the hands-free shortcut of Wispr Flow (`ctrl+opt+space`) to start and to stop: set the same shortcut in Wispr Flow, or change the module. Edit modules in the helper Settings. The phone gets the list from the helper.
 
 <p align="center">
-  <img src="docs/images/helper-settings.png" width="420" alt="The helper Settings: status, the Skydive and Spokenly voice modules, and the Apple TV for the Cast button">
+  <img src="docs/images/helper-settings.png" width="420" alt="The helper Settings: status, the Wispr Flow and Skydive voice modules, and the Apple TV for the Cast button">
 </p>
 
 ## Security
