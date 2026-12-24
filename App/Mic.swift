@@ -1,4 +1,5 @@
 import AVFoundation
+import WingdeeKit
 
 /// Captures the phone microphone as 16 kHz mono Int16 and hands it out in datagram-size parts.
 final class Mic {
@@ -22,13 +23,26 @@ final class Mic {
 
     private func begin(_ send: @escaping (Data) -> Void) -> Bool {
         guard !running else { return true }
+        // Voice processing keeps the near voice and cuts far sound, such as the Mac speakers. If the phone refuses it, record plain.
+        return open(voiceProcessing: true, send) || open(voiceProcessing: false, send)
+    }
+
+    private func open(voiceProcessing: Bool, _ send: @escaping (Data) -> Void) -> Bool {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .default)
+            if voiceProcessing {
+                try session.setCategory(.playAndRecord, mode: .voiceChat)
+            } else {
+                try session.setCategory(.record, mode: .default)
+            }
             // A recording session mutes haptics by default; the hold buttons need them.
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
-        } catch { return false }
+            try engine.inputNode.setVoiceProcessingEnabled(voiceProcessing)
+        } catch {
+            Log.add("microphone setup failed (voice processing \(voiceProcessing)): \(error.localizedDescription)")
+            return false
+        }
         let input = engine.inputNode
         let source = input.outputFormat(forBus: 0)
         guard source.sampleRate > 0, let converter = AVAudioConverter(from: source, to: target) else { return false }
@@ -51,7 +65,14 @@ final class Mic {
                 }
             }
         }
-        do { try engine.start(); running = true } catch { input.removeTap(onBus: 0) }
+        do {
+            try engine.start()
+            running = true
+            Log.add("microphone on, voice processing \(voiceProcessing), \(Int(source.sampleRate)) Hz, \(source.channelCount) ch")
+        } catch {
+            Log.add("microphone start failed (voice processing \(voiceProcessing)): \(error.localizedDescription)")
+            input.removeTap(onBus: 0)
+        }
         return running
     }
 

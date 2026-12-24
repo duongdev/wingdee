@@ -22,6 +22,7 @@ final class Server: ObservableObject {
     private var pending: [ObjectIdentifier: (channel: AnyObject, cancel: () -> Void)] = [:]
     private var lastSeen = Date()
     private var castBusy = false
+    private var talkEnded = Date()
     private let mic = PhoneMic()
     private var activeModule: String?
 
@@ -192,6 +193,7 @@ final class Server: ObservableObject {
         phoneConnected = false
         Input.releaseAll()
         if let id = activeModule { voice(id: id, on: false) }
+        mic.stop()
     }
 
     func sendHello() {
@@ -218,7 +220,8 @@ final class Server: ObservableObject {
         case let .voice(id, on): voice(id: id, on: on)
         case let .voiceCancel(id):
             guard let module = modules.first(where: { $0.id == id }) else { return }
-            if activeModule == id { activeModule = nil; mic.stop() }
+            // Stop ends the conversation, so the Mac gets its own microphone back.
+            if activeModule == nil || activeModule == id { activeModule = nil; mic.stop() }
             ModuleRunner.run(module.cancel)
         case let .cast(on):
             guard !castTarget.isEmpty, !castBusy else { return }
@@ -241,6 +244,7 @@ final class Server: ObservableObject {
             activeModule = id
             // The input must be BlackHole before the module starts to listen.
             // Without BlackHole the module would listen to the wrong microphone, so it does not start.
+            if !module.usesMic { mic.stop() }
             if module.usesMic, !mic.start() { Log.add("voice \(module.name): no BlackHole device"); activeModule = nil; return }
             Log.add("voice \(module.name): on")
             ModuleRunner.run(module.start)
@@ -249,9 +253,15 @@ final class Server: ObservableObject {
             activeModule = nil
             Log.add("voice \(module.name): off")
             ModuleRunner.run(module.stop)
-            // Give the module time to take the last words before the input changes back.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                if self?.activeModule == nil { self?.mic.stop() }
+            // A module with no stop action but a cancel action (Skydive) is a conversation that goes on after release.
+            // If the Mac microphone came back now, the module would hear its own voice from the speakers and answer itself.
+            // So the input stays on the phone (silent) until Stop, or for 2 minutes with no talk.
+            let conversation = module.usesMic && ModuleAction(module.stop) == ModuleAction.none && module.info.canCancel
+            talkEnded = Date()
+            let ended = talkEnded
+            // Else: give the module time to take the last words before the input changes back.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (conversation ? 120 : 0.6)) { [weak self] in
+                if let self, self.activeModule == nil, self.talkEnded == ended { self.mic.stop() }
             }
         }
     }

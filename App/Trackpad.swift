@@ -9,8 +9,10 @@ struct Trackpad: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(remote) }
 
     func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+        let view = PadView()
         view.isMultipleTouchEnabled = true
+        // A touch stops the scroll glide at once.
+        view.onTouch = { [remote] in remote.stopGlide() }
         let c = context.coordinator
         let move = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.move))
         move.maximumNumberOfTouches = 1
@@ -22,24 +24,22 @@ struct Trackpad: UIViewRepresentable {
         rightTap.numberOfTouchesRequired = 2
         let drag = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.drag))
         drag.minimumPressDuration = 0.35
-        // Fires the moment a finger lands, before any other gesture knows what it is: a touch stops the scroll glide.
-        let touch = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.touchDown))
-        touch.minimumPressDuration = 0
-        touch.cancelsTouchesInView = false
-        touch.delegate = c
-        [move, scroll, tap, rightTap, drag, touch].forEach(view.addGestureRecognizer)
+        [move, scroll, tap, rightTap, drag].forEach(view.addGestureRecognizer)
         return view
     }
 
     func updateUIView(_ view: UIView, context: Context) { context.coordinator.speed = speed }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-
-        @objc func touchDown(_ press: UILongPressGestureRecognizer) {
-            if press.state == .began { remote.stopGlide() }
+    /// Sees each finger land without a gesture recognizer, so it cannot disturb the other gestures.
+    final class PadView: UIView {
+        var onTouch: () -> Void = {}
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            onTouch()
+            super.touchesBegan(touches, with: event)
         }
+    }
 
+    final class Coordinator: NSObject {
         let remote: Remote
         var speed = 1.6
         private var last = CGPoint.zero
