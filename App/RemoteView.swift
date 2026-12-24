@@ -351,7 +351,10 @@ struct RemoteView: View {
         case PadButton.rightClick.id:
             Button { remote.click(.right); Haptic.tap() } label: { padLabel("Right click") }
         default:
-            RepeatButton { _ in remote.send(.key(code: button.code, modifiers: button.modifiers)) } label: { padLabel(button.cap) }
+            RepeatButton { isRepeat in
+                if isRepeat, button.once { return }
+                remote.send(button.system.map { .system($0) } ?? .key(code: button.code, modifiers: button.modifiers))
+            } label: { PadCap(title: button.cap, symbol: button.symbol) }
                 .accessibilityLabel(button.name)
         }
     }

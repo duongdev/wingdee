@@ -36,7 +36,7 @@ import Testing
     let hello = Hello(name: "Mac", udpPort: 5000, modules: [.init(id: "a", name: "Skydive", hold: true, usesMic: true, canCancel: true)], canCast: true, casting: false, inputAllowed: true, micReady: true)
     let cases: [Command] = [
         .hello(hello), .mouse(button: .right, down: true), .text("Đà Nẵng"),
-        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .busy,
+        .key(code: 53, modifiers: [.command, .shift]), .voice(id: "a", on: true), .voiceCancel(id: "a"), .cast(on: true), .system(.playPause), .busy,
     ]
     for command in cases {
         #expect(try JSONDecoder().decode(Command.self, from: JSONEncoder().encode(command)) == command)

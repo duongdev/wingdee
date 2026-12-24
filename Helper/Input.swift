@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import CoreGraphics
 import Foundation
@@ -106,6 +107,29 @@ enum Input {
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
                 event.post(tap: .cghidEventTap)
             }
+        }
+    }
+
+    /// The NX_KEYTYPE numbers of the media keys (IOKit, ev_keymap.h).
+    private static let mediaKeys: [SystemKey: Int] = [
+        .volumeUp: 0, .volumeDown: 1, .brightnessUp: 2, .brightnessDown: 3, .mute: 7, .playPause: 16, .next: 17, .previous: 18,
+    ]
+
+    static func system(_ key: SystemKey) {
+        guard let code = mediaKeys[key] else {
+            // Only the display: the Mac stays awake, so the phone can wake the display with a move.
+            let sleep = Process()
+            sleep.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            sleep.arguments = ["displaysleepnow"]
+            try? sleep.run()
+            return
+        }
+        // A media key is a system event of subtype 8: the key in the high word, then down (0xA) or up (0xB).
+        for state in [0xA, 0xB] {
+            NSEvent.otherEvent(
+                with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)), timestamp: 0,
+                windowNumber: 0, context: nil, subtype: 8, data1: (code << 16) | (state << 8), data2: -1
+            )?.cgEvent?.post(tap: .cghidEventTap)
         }
     }
 

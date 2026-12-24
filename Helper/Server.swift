@@ -248,6 +248,7 @@ final class Server: ObservableObject {
                 if let nowCasting { self.casting = nowCasting }
                 self.sendHello()
             }
+        case let .system(key): Input.system(key)
         case .hello, .busy: break
         }
     }

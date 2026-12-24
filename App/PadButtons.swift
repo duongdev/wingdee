@@ -10,6 +10,12 @@ struct PadButton: Identifiable {
     var modifiers: Modifiers = []
     /// Keyboard view only: a modifier that stays on for the next key.
     var latch: Modifiers?
+    /// Not a key code: a media key or a system action on the Mac.
+    var system: SystemKey?
+    /// An SF Symbol in place of the cap text.
+    var symbol: String?
+    /// One press for each touch: a hold must not do it again and again.
+    var once = false
 
     /// Not a key: the talk button. When it is in a place, it leaves the bottom row.
     static let talk = PadButton(id: "talk", cap: "Talk", name: "Talk button")
@@ -39,6 +45,20 @@ struct PadButton: Identifiable {
         // Command with the "=" key: most apps take it as Command-Plus.
         PadButton(id: "zoomIn", cap: "⌘+", name: "Zoom in", code: 24, modifiers: .command),
         PadButton(id: "zoomOut", cap: "⌘−", name: "Zoom out", code: 27, modifiers: .command),
+        PadButton(id: "playPause", cap: "Play", name: "Play or pause", system: .playPause, symbol: "playpause.fill", once: true),
+        PadButton(id: "previousTrack", cap: "Prev", name: "Previous track", system: .previous, symbol: "backward.fill", once: true),
+        PadButton(id: "nextTrack", cap: "Next", name: "Next track", system: .next, symbol: "forward.fill", once: true),
+        PadButton(id: "volumeDown", cap: "Vol−", name: "Volume down", system: .volumeDown, symbol: "speaker.wave.1.fill"),
+        PadButton(id: "volumeUp", cap: "Vol+", name: "Volume up", system: .volumeUp, symbol: "speaker.wave.3.fill"),
+        PadButton(id: "mute", cap: "Mute", name: "Mute", system: .mute, symbol: "speaker.slash.fill", once: true),
+        PadButton(id: "brightnessDown", cap: "Dim", name: "Brightness down", system: .brightnessDown, symbol: "sun.min.fill"),
+        PadButton(id: "brightnessUp", cap: "Bright", name: "Brightness up", system: .brightnessUp, symbol: "sun.max.fill"),
+        PadButton(id: "sleepDisplay", cap: "Sleep", name: "Turn the display off", system: .sleepDisplay, symbol: "moon.fill", once: true),
+        // The standard macOS shortcuts. They do nothing if the user changed them in System Settings.
+        PadButton(id: "lockScreen", cap: "Lock", name: "Lock the Mac", code: 12, modifiers: [.control, .command], symbol: "lock.fill", once: true),
+        PadButton(id: "missionControl", cap: "Windows", name: "Mission Control", code: 126, modifiers: .control, symbol: "rectangle.3.group", once: true),
+        PadButton(id: "screenshot", cap: "Shot", name: "Screenshot of the screen", code: 20, modifiers: [.command, .shift], symbol: "camera.viewfinder", once: true),
+        PadButton(id: "fullScreen", cap: "Full", name: "Full screen on or off", code: 3, modifiers: [.control, .command], symbol: "arrow.up.left.and.arrow.down.right", once: true),
     ]
 }
 
@@ -353,11 +373,12 @@ struct PadLines<Live: View>: View {
 struct PadCap: View {
     let title: String
     var caption: String?
+    var symbol: String?
 
     var body: some View {
         VStack(spacing: 2) {
             if let caption { Text(caption).font(.caption2.weight(.medium)).foregroundStyle(Theme.muted).lineLimit(1) }
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+            if let symbol { Image(systemName: symbol).font(.body.weight(.semibold)) } else { Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6) }
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -374,7 +395,7 @@ struct PadEditTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        PadCap(title: entry.button.cap)
+        PadCap(title: entry.button.cap, symbol: entry.button.symbol)
             // Room for the remove badge inside the tile: a drag lifts only what is inside, and cut a badge that hung out.
             .padding([.top, .leading], 8)
             .overlay(alignment: .topLeading) {

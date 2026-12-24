@@ -81,6 +81,11 @@ public struct Hello: Codable, Equatable {
     }
 }
 
+/// A key that is not on the key code table: the Mac takes it as a media key or runs a system action.
+public enum SystemKey: String, Codable, CaseIterable, Sendable {
+    case playPause, next, previous, volumeUp, volumeDown, mute, brightnessUp, brightnessDown, sleepDisplay
+}
+
 public enum Command: Codable, Equatable {
     // Mac to phone
     case hello(Hello)
@@ -92,6 +97,8 @@ public enum Command: Codable, Equatable {
     case voice(id: String, on: Bool)
     case voiceCancel(id: String)
     case cast(on: Bool)
+    // shortcut: a helper older than this command drops it with no message; add a version to Hello when helpers ship outside source builds.
+    case system(SystemKey)
     /// Mac to phone, before it closes the connection: another phone controls this Mac.
     case busy
 }
