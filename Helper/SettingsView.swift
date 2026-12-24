@@ -15,78 +15,115 @@ struct SettingsView: View {
     @State private var browser: NWBrowser?
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("Phone") { status(server.phoneConnected, yes: "Connected", no: "Not connected") }
-                LabeledContent("Accessibility") {
-                    HStack {
-                        status(server.accessibility, yes: "Allowed", no: "Not allowed")
-                        if !server.accessibility { Button("Allow…") { server.requestAccessibility() } }
-                    }
-                }
-                LabeledContent("Voice driver") {
-                    HStack {
-                        status(server.blackHoleLoaded, yes: "Ready", no: "Not ready")
-                        if !server.blackHoleLoaded { Button("Setup guide…") { openWindow(id: "setup") } }
-                    }
-                }
-                if server.keyNotSaved {
-                    Label("The Keychain did not save the pairing key. After a restart of the helper, pair the phone again with a new key.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                Button("Pair a phone") { showPairing = true }
-            }
-            Section {
-                ForEach($server.modules) { $module in
-                    ModuleRow(module: $module) { server.modules.removeAll { $0.id == module.id } }
-                }
-                Button("Add module") { server.modules.append(VoiceModule()) }
-            } header: {
-                Text("Voice modules")
-            } footer: {
-                Text("An action is a shortcut (ctrl+space), a sequence (esc esc) or a URL (spokenly://start). While you talk with “Phone microphone” on, the Mac input changes to BlackHole. After that, your usual microphone comes back.")
-            }
-            Section {
-                Toggle("Allow remote desktop", isOn: $server.remoteDesktop)
-                Toggle("Dark displays in a session", isOn: $privacy).disabled(!server.remoteDesktop)
-                Toggle("Block this keyboard and trackpad in a session", isOn: $inputLock).disabled(!server.remoteDesktop)
-                Toggle("Lock the Mac when a session ends", isOn: $lockAtEnd).disabled(!server.remoteDesktop)
-                Toggle("Send the sound of this Mac to the iPhone", isOn: $screenSound).disabled(!server.remoteDesktop)
-                if server.remoteDesktop && inputLock {
-                    Text("At the Mac, hold Escape for 2 seconds to end a session and lock the Mac.").font(.caption).foregroundStyle(.secondary)
-                }
-                if server.remoteDesktop && !server.screenAllowed {
-                    Label("Allow Screen Recording for Wingdee Helper in System Settings, then start the helper again.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Button("Open Screen Recording settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(url) }
-                    }
-                }
-            } footer: {
-                Text("Your paired iPhone can see the screen of this Mac, at home and over Tailscale. Only a phone with the pairing key can connect.")
-            }
-            Section {
-                Picker("Apple TV for the Cast button", selection: $server.castTarget) {
-                    Text("None (hide Cast)").tag("")
-                    ForEach(Set(appleTVs + [server.castTarget]).filter { !$0.isEmpty }.sorted(), id: \.self) { Text($0).tag($0) }
-                }
-                Button("Copy debug log") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(Log.text, forType: .string)
-                }
-                .help("Connection events of this session. No key and no typed text.")
-            } header: {
-                Text("Cast")
-            } footer: {
-                Text("System Settings opens for about 2 seconds when casting starts or stops.")
-            }
+        // Three tabs by what a person comes for: is it connected, the talk buttons, the Mac screen.
+        TabView {
+            Form { general }.formStyle(.grouped).tabItem { Label("General", systemImage: "gearshape") }
+            Form { voice }.formStyle(.grouped).tabItem { Label("Voice", systemImage: "mic") }
+            Form { macScreen }.formStyle(.grouped).tabItem { Label("Mac screen", systemImage: "display") }
         }
-        .formStyle(.grouped)
         .frame(width: 620)
         .fixedSize(horizontal: false, vertical: true)
         .sheet(isPresented: $showPairing) { PairingSheet().environmentObject(server) }
         .onAppear { server.refreshStatus(); browse() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in server.refreshStatus() }
         .onDisappear { browser?.cancel() }
+    }
+
+    @ViewBuilder private var general: some View {
+        Section("iPhone") {
+            LabeledContent("Phone") { status(server.phoneConnected, yes: "Connected", no: "Not connected") }
+            if server.keyNotSaved {
+                Label("The Keychain did not save the pairing key. After a restart of the helper, pair the phone again with a new key.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+            Button("Pair a phone") { showPairing = true }
+        }
+        Section("Permissions") {
+            LabeledContent("Accessibility") {
+                HStack {
+                    status(server.accessibility, yes: "Allowed", no: "Not allowed")
+                    if !server.accessibility { Button("Allow…") { server.requestAccessibility() } }
+                }
+            }
+            if server.remoteDesktop {
+                LabeledContent("Screen Recording") {
+                    HStack {
+                        status(server.screenAllowed, yes: "Allowed", no: "Not allowed")
+                        if !server.screenAllowed { Button("Open settings…") { openScreenRecording() } }
+                    }
+                }
+            }
+        }
+        Section {
+            Picker("Apple TV for the Cast button", selection: $server.castTarget) {
+                Text("None (hide Cast)").tag("")
+                ForEach(Set(appleTVs + [server.castTarget]).filter { !$0.isEmpty }.sorted(), id: \.self) { Text($0).tag($0) }
+            }
+        } header: {
+            Text("Cast")
+        } footer: {
+            Text("System Settings opens for about 2 seconds when casting starts or stops.")
+        }
+        Section {
+            Button("Copy debug log") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(Log.text, forType: .string)
+            }
+            .help("Connection events of this session. No key and no typed text.")
+        }
+    }
+
+    @ViewBuilder private var voice: some View {
+        Section {
+            LabeledContent("Voice driver") {
+                HStack {
+                    status(server.blackHoleLoaded, yes: "Ready", no: "Not ready")
+                    if !server.blackHoleLoaded { Button("Setup guide…") { openWindow(id: "setup") } }
+                }
+            }
+        } footer: {
+            Text("Only for modules with “Phone microphone” on.")
+        }
+        Section {
+            ForEach($server.modules) { $module in
+                ModuleRow(module: $module) { server.modules.removeAll { $0.id == module.id } }
+            }
+            Button("Add module") { server.modules.append(VoiceModule()) }
+        } header: {
+            Text("Voice modules")
+        } footer: {
+            Text("An action is a shortcut (ctrl+space), a sequence (esc esc) or a URL (spokenly://start). While you talk with “Phone microphone” on, the Mac input changes to BlackHole. After that, your usual microphone comes back.")
+        }
+    }
+
+    @ViewBuilder private var macScreen: some View {
+        Section {
+            Toggle("Allow remote desktop", isOn: $server.remoteDesktop)
+            if server.remoteDesktop && !server.screenAllowed {
+                Label("Allow Screen Recording for Wingdee Helper in System Settings, then start the helper again.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Button("Open Screen Recording settings") { openScreenRecording() }
+            }
+        } footer: {
+            Text("Your paired iPhone can see the screen of this Mac, at home and over Tailscale. Only a phone with the pairing key can connect.")
+        }
+        Section {
+            Toggle("Dark displays in a session", isOn: $privacy)
+            Toggle("Block this keyboard and trackpad in a session", isOn: $inputLock)
+            Toggle("Lock the Mac when a session ends", isOn: $lockAtEnd)
+        } header: {
+            Text("Privacy at the Mac")
+        } footer: {
+            if inputLock { Text("At the Mac, hold Escape for 2 seconds to end a session and lock the Mac.") }
+        }
+        .disabled(!server.remoteDesktop)
+        Section("Sound") {
+            Toggle("Send the sound of this Mac to the iPhone", isOn: $screenSound)
+        }
+        .disabled(!server.remoteDesktop)
+    }
+
+    private func openScreenRecording() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(url) }
     }
 
     private func status(_ ok: Bool, yes: String, no: String) -> some View {
