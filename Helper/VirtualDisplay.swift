@@ -50,14 +50,50 @@ final class VirtualDisplay {
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success else { return }
         others.forEach { CGConfigureDisplayMirrorOfDisplay(config, $0, id) }
-        if CGCompleteDisplayConfiguration(config, .forAppOnly) == .success { mirrored = Array(others) } else { Log.add("the displays did not mirror the virtual display") }
+        guard CGCompleteDisplayConfiguration(config, .forAppOnly) == .success else { Log.add("the displays did not mirror the virtual display"); return }
+        mirrored = Array(others)
+        if UserDefaults.standard.object(forKey: "privacyScreen") as? Bool ?? true { Brightness.dim(mirrored) }
     }
 
     deinit {
+        Brightness.restore()
         guard !mirrored.isEmpty else { return }
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success else { return }
         mirrored.forEach { CGConfigureDisplayMirrorOfDisplay(config, $0, kCGNullDirectDisplay) }
         CGCompleteDisplayConfiguration(config, .forAppOnly)
+    }
+}
+
+/// Privacy screen: the real displays are dark in a session, so a person near the Mac does not see it.
+/// The system does not undo a brightness change, so the old values are on disk until they are put back. The helper also puts them back at its start.
+enum Brightness {
+    private static let key = "privacyBrightness"
+    private typealias Get = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias Set = @convention(c) (CGDirectDisplayID, Float) -> Int32
+    // No public call sets the brightness of a display. This one is what the brightness keys use.
+    private static let library = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+    private static let get = dlsym(library, "DisplayServicesGetBrightness").map { unsafeBitCast($0, to: Get.self) }
+    private static let set = dlsym(library, "DisplayServicesSetBrightness").map { unsafeBitCast($0, to: Set.self) }
+
+    static func dim(_ displays: [CGDirectDisplayID]) {
+        guard let get, let set else { return }
+        // Values from a session that did not end stay: they are the real ones, and the display is at 0 now.
+        var saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
+        for display in displays {
+            var value: Float = 0
+            // A monitor that does not take the call stays lit.
+            guard get(display, &value) == 0 else { Log.add("display \(display) has no brightness control: it stays lit"); continue }
+            if saved["\(display)"] == nil { saved["\(display)"] = Double(value) }
+            UserDefaults.standard.set(saved, forKey: key)
+            _ = set(display, 0)
+        }
+    }
+
+    static func restore() {
+        guard let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double], !saved.isEmpty else { return }
+        for (display, value) in saved { if let id = CGDirectDisplayID(display) { _ = set?(id, Float(value)) } }
+        UserDefaults.standard.removeObject(forKey: key)
+        Log.add("display brightness is back")
     }
 }

@@ -34,6 +34,8 @@ struct HelperApp: App {
             exit(failed == 0 ? 0 : 1)
         }
         #endif
+        // A session that did not end (a crash, a kill) left the displays dark.
+        Brightness.restore()
     }
 
     var body: some Scene {

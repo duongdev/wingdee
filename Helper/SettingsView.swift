@@ -7,6 +7,7 @@ struct SettingsView: View {
     @EnvironmentObject var server: Server
     @Environment(\.openWindow) private var openWindow
     @State private var showPairing = false
+    @AppStorage("privacyScreen") private var privacy = true
     @State private var appleTVs: [String] = []
     @State private var browser: NWBrowser?
 
@@ -44,6 +45,7 @@ struct SettingsView: View {
             }
             Section {
                 Toggle("Allow remote desktop", isOn: $server.remoteDesktop)
+                Toggle("Dark displays in a session", isOn: $privacy).disabled(!server.remoteDesktop)
                 if server.remoteDesktop && !server.screenAllowed {
                     Label("Allow Screen Recording for Wingdee Helper in System Settings, then start the helper again.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Button("Open Screen Recording settings") {

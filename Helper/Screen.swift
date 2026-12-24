@@ -15,6 +15,7 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// The desktop size the phone asked for. Zero: the main display as it is.
     private var wanted = CGSize.zero
     private var virtual: VirtualDisplay?
+    private var stalled = Date()
     /// Counts the starts, so a start that an end or a new size made old does nothing.
     private var run = 0
     /// Frames given to the connection that it has not sent yet. Main queue.
@@ -175,9 +176,14 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     private func send(_ frame: VideoFrame) {
         guard let viewer else { return }
         // A frame needs the one before it. After one is thrown away, only a key frame can follow.
-        if waiting > 4 { dropping = true }
+        if waiting > 4, !dropping { dropping = true; stalled = Date() }
         if dropping {
-            guard frame.key, waiting <= 1 else { queue.async { self.wantKey = true }; return }
+            guard frame.key, waiting <= 1 else {
+                // A phone that went away without a close takes nothing. End, so the displays of the Mac come back.
+                if Date().timeIntervalSince(stalled) > 10 { Log.add("screen viewer takes no frames: ended"); DispatchQueue.main.async { viewer.cancel() } }
+                queue.async { self.wantKey = true }
+                return
+            }
             dropping = false
         }
         waiting += 1
