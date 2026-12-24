@@ -24,6 +24,10 @@ struct RemoteView: View {
     @AppStorage("keepAwake") private var keepAwake = true
     @AppStorage("raiseToTalk") private var raiseToTalk = false
     @AppStorage("keysLow") private var keysLow = false
+    @AppStorage("pushToSend") private var pushToSend = false
+    @State private var sendGesture = SendGesture()
+    /// The send gesture was found. Enter goes to the Mac when the countdown ends.
+    @State private var sending: Task<Void, Never>?
     @State private var keyboardUp = false
     /// The proximity sensor started the talk that runs now.
     @State private var raised = false
@@ -109,11 +113,13 @@ struct RemoteView: View {
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(Theme.text)
         .background(Theme.ground.ignoresSafeArea())
+        // After a cancel the gesture is watched again: the person can still send when ready.
+        .overlay { if sending != nil { SendCountdown { cancelSend(); Haptic.warning(); watchForSend() } } }
         .sheet(isPresented: $showSettings) {
             SettingsSheet { endTalk(); stopPointing(click: false); showKeys = false; editing = true }.environmentObject(layout)
         }
         .onChange(of: remote.connected) { _, connected in
-            if connected { Haptic.success() } else { Haptic.warning(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop(); dictation.stop() }
+            if connected { Haptic.success() } else { Haptic.warning(); sendGesture.stop(); cancelSend(); stopPointing(click: false); talkingModule = nil; talkLocked = false; skipRelease = false; mic.stop(); dictation.stop() }
         }
         // The system can take a touch away with no "ended" event. Do not leave the pointer or the microphone on.
         .onChange(of: remote.voiceRefused) { _, _ in
@@ -121,7 +127,7 @@ struct RemoteView: View {
             show("The Mac could not start the microphone. Try again.")
         }
         .onChange(of: phase) { _, phase in
-            if phase != .active { stopPointing(click: false); endTalk(); skipRelease = false }
+            if phase != .active { stopPointing(click: false); endTalk(); skipRelease = false; sendGesture.stop(); cancelSend() }
         }
         .onChange(of: keepAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         // Only while the remote is in use: the sensor turns the screen off when something is near it.
@@ -397,6 +403,8 @@ struct RemoteView: View {
         guard !pointing else { return }
         pointing = true
         pointStart = Date()
+        // The pointer uses the same wrist: no send gesture while it is on.
+        sendGesture.stop()
         pointer.start(remote: remote)
     }
 
@@ -410,6 +418,8 @@ struct RemoteView: View {
 
     private func beginTalk(_ module: VoiceModuleInfo) {
         guard !talking, remote.connected else { return }
+        sendGesture.stop()
+        cancelSend()
         if module.id == Dictation.module.id {
             talkingModule = module
             dictation.start(remote: remote, heard: { heard = $0 }) { problem in
@@ -458,9 +468,38 @@ struct RemoteView: View {
         talkLocked = false
         guard let module = talkingModule else { return }
         talkingModule = nil
+        watchForSend()
         if module.id == Dictation.module.id { dictation.stop(); return }
         mic.stop()
         remote.send(.voice(id: module.id, on: false))
+    }
+
+    /// After a talk, a push of the phone with a sudden stop sends Enter. The person sets for how long: some read the text on the Mac first.
+    /// It ends at the next talk, with the pointer, and when Enter is sent.
+    private func watchForSend() {
+        guard pushToSend, remote.connected else { return }
+        // Not at once: the move that takes the phone away from the mouth is not the gesture.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard !talking, !pointing, sending == nil else { return }
+            sendGesture.watch(for: UserDefaults.standard.double(forKey: "pushWindow")) {
+                sendGesture.stop()
+                Haptic.talkOn()
+                // The countdown is also the time the Mac needs to get the last words of the talk.
+                sending = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(SendCountdown.seconds))
+                    guard !Task.isCancelled else { return }
+                    sending = nil
+                    guard remote.connected else { return }
+                    remote.send(.key(code: 36, modifiers: []))
+                    Haptic.success()
+                }
+            }
+        }
+    }
+
+    private func cancelSend() {
+        sending?.cancel()
+        sending = nil
     }
 
     private func show(_ text: String) {

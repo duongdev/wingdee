@@ -181,3 +181,39 @@ private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
     #expect(whole.hear("Open the settings and close", phraseEnd: false) == "")
     #expect(whole.hear("Open the settings and close it", phraseEnd: true) == "and close it ")
 }
+
+@Test func pushGestureNeedsAPushAndAStop() {
+    /// 100 samples a second: a push along x, a pause, then an acceleration against it.
+    func run(push: Double, brake: Double, pause: Double = 0.1) -> [PushEvent] {
+        var detector = PushDetector(profile: .standard, strictness: 0.65)
+        var events: [PushEvent] = []
+        var time = 0.0
+        func feed(_ x: Double, for seconds: Double) {
+            for _ in 0..<Int(seconds * 100) {
+                if let event = detector.feed(x: x, y: 0.02, z: -0.01, time: time) { events.append(event) }
+                time += 0.01
+            }
+        }
+        feed(0, for: 0.2)
+        feed(push * 0.6, for: 0.05); feed(push, for: 0.1)
+        feed(0, for: pause)
+        feed(-brake * 0.6, for: 0.03); feed(-brake, for: 0.05)
+        feed(0, for: 0.5)
+        return events
+    }
+    let sharp = run(push: 1.5, brake: 2)
+    #expect(sharp.count == 1)
+    #expect(abs((sharp.first?.push ?? 0) - 1.5) < 0.01 && abs((sharp.first?.brake ?? 0) - 2) < 0.01)
+    // A slow move, a push with a soft stop, and a stop that comes too late are not the gesture.
+    #expect(run(push: 0.3, brake: 0.4).isEmpty)
+    #expect(run(push: 1.5, brake: 0.4).isEmpty)
+    #expect(run(push: 1.5, brake: 2, pause: 0.9).isEmpty)
+
+    let profile = PushProfile(samples: [
+        PushEvent(push: 1.4, brake: 2.2, gap: 0.2), PushEvent(push: 0.2, brake: 0.3, gap: 0.25), PushEvent(push: 1.8, brake: 2.6, gap: 0.3),
+    ])
+    #expect(profile?.push == 1.4 && profile?.brake == 2.2)
+    #expect(abs((profile?.gap ?? 0) - 0.45) < 0.001)
+    #expect(PushProfile(text: profile?.text ?? "") == profile)
+    #expect(PushProfile(samples: []) == nil && PushProfile(text: "1,2") == nil)
+}

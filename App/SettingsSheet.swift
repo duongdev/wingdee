@@ -17,6 +17,9 @@ struct SettingsSheet: View {
     @AppStorage("keepAwake") private var keepAwake = true
     @AppStorage("raiseToTalk") private var raiseToTalk = false
     @AppStorage("keysLow") private var keysLow = false
+    @AppStorage("pushToSend") private var pushToSend = false
+    @AppStorage("pushSensitivity") private var pushSensitivity = 0.5
+    @AppStorage("pushWindow") private var pushWindow = 0.0
 
     var body: some View {
         NavigationStack {
@@ -52,6 +55,21 @@ struct SettingsSheet: View {
                     Toggle("Raise to talk", isOn: $raiseToTalk)
                 } footer: {
                     Text("Bring the top of the iPhone to your mouth to talk, and move it away to stop. The screen is off while it is near. It stops by itself after 10 seconds with no voice.")
+                }
+                Section {
+                    Toggle("Push to send", isOn: $pushToSend)
+                    if pushToSend {
+                        NavigationLink("Teach the gesture") { GestureTeachView() }
+                        LabeledContent("Sensitivity") { Slider(value: $pushSensitivity, in: 0...1) }
+                        Picker("Works after a talk for", selection: $pushWindow) {
+                            Text("3 seconds").tag(3.0)
+                            Text("10 seconds").tag(10.0)
+                            Text("30 seconds").tag(30.0)
+                            Text("No limit").tag(0.0)
+                        }
+                    }
+                } footer: {
+                    Text("After a talk, push the iPhone away and stop it suddenly to press Return on the Mac. A countdown of 2 seconds covers the screen first: tap anywhere to cancel. With no limit, you can read the text first; the gesture works until the next talk. Teach the gesture so the app knows how you do it.")
                 }
                 Section("Trackpad and scroll") {
                     LabeledContent("Speed") { Slider(value: $trackpadSpeed, in: 0.5...4) }

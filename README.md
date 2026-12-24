@@ -29,6 +29,7 @@ Wingdee is for a Mac that is too far away to touch, for example a MacBook that s
 - **One-hand layout.** All main controls sit in reach of the right thumb. The layout changes for a folded and an unfolded iPhone Duo.
 - **Your own buttons.** An edit mode on the remote, like the Home Screen: drag buttons between four places (above and below the trackpad, above and below the scroll strip), add or remove keys and shortcuts (copy, paste, undo, zoom in and out, and more), make a button wide, move the talk button, and drag the trackpad edge to change its height. The rows above and below the trackpad can have more lines: drag a button to the line you want. The keyboard view has the same edit mode for its keys. A setting puts the keyboard view at the bottom, in reach of the left thumb on an unfolded iPhone Duo.
 - **Raise to talk.** Bring the top of the iPhone to your mouth to talk, and move it away to stop. It uses the proximity sensor, so the screen is off while you talk. Start and stop each have their own haptic pattern, and talk stops by itself after 10 seconds with no voice. This is a setting, off by default.
+- **Push to send.** After a talk, push the iPhone away and stop it suddenly to press Return on the Mac. A 2-second countdown covers the screen first, and a tap anywhere cancels. You teach the app your own gesture with six samples. This is a setting, off by default.
 - **Screen stays on.** The iPhone does not lock by itself while the remote is open. This is a setting.
 - **Cast button (experimental).** Starts or stops screen mirroring to an Apple TV that you select in the helper.
 - **Control Center button.** Opens the remote from Control Center or the Lock Screen.
@@ -126,7 +127,7 @@ To report a security problem, use GitHub's private vulnerability reporting on th
 cd WingdeeKit && swift test
 ```
 
-The tests cover the wire format, the pairing link, the typing delta, the dictation phrase buffer, the pointer filter, and a loopback TLS and DTLS connection. Gestures, haptics, the proximity sensor and audio have no automated tests. Check them on a real iPhone.
+The tests cover the wire format, the pairing link, the typing delta, the dictation phrase buffer, the pointer filter, the push gesture detector, and a loopback TLS and DTLS connection. Gestures, haptics, the proximity sensor and audio have no automated tests. Check them on a real iPhone.
 
 To read the log of both apps on the Mac:
 
