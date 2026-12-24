@@ -137,6 +137,8 @@ public enum Command: Codable, Equatable {
     case drag(down: Bool)
     /// Marks the scroll messages that follow as a two-finger scroll or its glide, so apps treat them like a trackpad (page swipes, bounce at the end).
     case scrollPhase(ScrollPhase)
+    /// The size in points of the Mac desktop the phone wants for the screen view. The Mac makes a display of this size for the session. 0: the Mac display as it is.
+    case screenSize(width: Int, height: Int)
     /// A double tap with two fingers.
     case smartZoom
     /// Mac to phone, before it closes the connection: another phone controls this Mac.

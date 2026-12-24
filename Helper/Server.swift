@@ -282,6 +282,7 @@ final class Server: ObservableObject {
         case let .drag(down): Input.mouse(.left, down: down, single: true)
         case let .scrollPhase(phase): Input.scrollPhase(phase)
         case .smartZoom: Input.gesture(22)
+        case let .screenSize(width, height): screen.resize(CGSize(width: width, height: height))
         case .hello, .busy: break
         }
     }

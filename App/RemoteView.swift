@@ -47,6 +47,10 @@ struct RemoteView: View {
     /// The Mac screen covers the remote, with a trackpad and a few actions.
     @State private var screenSession = false
     @State private var sessionKeys = false
+    /// 1 point of the phone is this many points of the Mac desktop. 1.5 is one Mac pixel for one phone pixel. 0: no virtual display.
+    @AppStorage("screenScale") private var screenScale = 1.5
+    /// The room the picture has now.
+    @State private var screenSlot = CGSize.zero
     /// The reach value when a drag on the resize handle started.
     @State private var reachStart: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -203,24 +207,27 @@ struct RemoteView: View {
             }
             let keys = KeyboardPanel(remote: remote, layout: layout, editing: false, autofocus: true) { sessionKeys = false }
             let column = VStack(spacing: 8) {
-                // At the bottom: the system can add status items at the top, and they must not cover a button.
+                sessionButtons(.sessionTop, tall: true)
                 Spacer(minLength: 0)
-                sessionButtons(tall: true)
+                sessionButtons(.session, tall: true)
+                endButton.frame(height: 52)
             }
-            // Clear of the camera, which is at the bottom of the column when the folded phone is turned one way.
-            .padding(.bottom, inColumn && landscape ? 84 : 0)
+            // Clear of the camera: at the top of the column, or at its bottom when the folded phone is turned one way.
+            .padding(.top, inColumn ? 84 : 0).padding(.bottom, inColumn && landscape ? 84 : 0)
             HStack(spacing: 8) {
                 if lead { column.frame(width: geo.safeAreaInsets.leading - 14) }
                 if landscape {
                     // The picture is the trackpad: all of the screen is for the Mac.
                     ZStack(alignment: .top) {
-                        picture.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        picture.frame(maxWidth: .infinity, maxHeight: .infinity).onGeometryChange(for: CGSize.self) { $0.size } action: { screenSlot = $0 }
                         Trackpad(remote: remote).accessibilityLabel("Trackpad")
                         if sessionKeys { keys.padding(8).background(Theme.ground.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                     }
                 } else {
                     VStack(spacing: 8) {
-                        picture.aspectRatio(screen.aspect ?? 16 / 10, contentMode: .fit)
+                        // The picture gets a fixed part, so the Mac can make a screen of that shape. The rest is the trackpad.
+                        picture.frame(maxWidth: .infinity).frame(height: (geo.size.height * 0.46).rounded())
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { screenSlot = $0 }
                         if sessionKeys {
                             keys.frame(maxHeight: .infinity, alignment: .top)
                         } else {
@@ -231,7 +238,7 @@ struct RemoteView: View {
                                 Trackpad(remote: remote).accessibilityLabel("Trackpad")
                             }
                         }
-                        if !inColumn { HStack(spacing: 8) { sessionButtons(tall: false) }.frame(height: 52) }
+                        if !inColumn { HStack(spacing: 8) { endButton; sessionButtons(.sessionTop, tall: false); sessionButtons(.session, tall: false) }.frame(height: 52) }
                     }
                 }
                 if trail { column.frame(width: geo.safeAreaInsets.trailing - 14) } else if !lead && landscape { column.frame(width: 64) }
@@ -245,10 +252,16 @@ struct RemoteView: View {
         // The time and Wi-Fi go away. The system still keeps its column on a Duo, so the buttons use it.
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        // After the layout is still for a moment (a fold or a turn passes many sizes), ask the Mac for a screen of this shape.
+        .task(id: "\(screenSlot) \(screenScale)") {
+            guard screenSlot.width > 100, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            // A Mac desktop under 800 points wide is too small to use, so a small room gets more Mac points for each phone point.
+            let scale = screenScale == 0 ? 0 : max(screenScale, 800 / screenSlot.width)
+            remote.send(.screenSize(width: Int(screenSlot.width * scale), height: Int(screenSlot.height * scale)))
+        }
     }
 
-    /// End, then the buttons the user selected for this view (Settings > Buttons > Mac screen view).
-    @ViewBuilder private func sessionButtons(tall: Bool) -> some View {
+    private var endButton: some View {
         Button {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { screenSession = false; sessionKeys = false }
             Haptic.firm()
@@ -257,9 +270,12 @@ struct RemoteView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.talk, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .frame(height: tall ? 52 : nil)
         .accessibilityLabel("End the Mac screen")
-        ForEach(layout[.session].filter { shown([PadEntry(button: $0.button.remoteForm)], keyboard: true).isEmpty == false }) { entry in
+    }
+
+    /// The buttons the user selected for the top or the bottom of this view (Settings > Buttons > Mac screen view).
+    @ViewBuilder private func sessionButtons(_ place: PadPlace, tall: Bool) -> some View {
+        ForEach(layout[place].filter { shown([PadEntry(button: $0.button.remoteForm)], keyboard: true).isEmpty == false }) { entry in
             let button = entry.button.remoteForm
             Group {
                 if button.id == PadButton.keyboard.id {

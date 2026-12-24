@@ -12,6 +12,11 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Connections whose handshake is not complete. A stop must close them too, or one could get the picture after the switch went off.
     private var pending: [ObjectIdentifier: NWConnection] = [:]
     private var stream: SCStream?
+    /// The desktop size the phone asked for. Zero: the main display as it is.
+    private var wanted = CGSize.zero
+    private var virtual: VirtualDisplay?
+    /// Counts the starts, so a start that an end or a new size made old does nothing.
+    private var run = 0
     /// Frames given to the connection that it has not sent yet. Main queue.
     private var waiting = 0
     /// The phone is late: frames are thrown away until a key frame can go out. Main queue.
@@ -76,16 +81,39 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    /// The phone changed posture, or selected another size.
+    func resize(_ size: CGSize) {
+        // Even numbers in a sane range. Anything else means: no virtual display.
+        let ok = (640...3840).contains(Int(size.width)) && (400...2400).contains(Int(size.height))
+        let size = ok ? CGSize(width: Int(size.width) / 2 * 2, height: Int(size.height) / 2 * 2) : .zero
+        guard size != wanted else { return }
+        wanted = size
+        if viewer != nil { endCapture(); capture() }
+    }
+
     private func capture() {
         guard stream == nil else { queue.async { self.wantKey = true }; return }
+        run += 1
+        let run = run
         Task { @MainActor in
             do {
-                let content = try await SCShareableContent.current
-                guard viewer != nil, stream == nil, let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else { return }
+                var target = CGMainDisplayID()
+                if wanted != .zero, let made = VirtualDisplay(points: wanted) {
+                    virtual = made
+                    target = made.id
+                }
+                // A new display needs a moment before the system lists it.
+                var display: SCDisplay?
+                for _ in 0..<10 where display == nil {
+                    display = try await SCShareableContent.current.displays.first { $0.displayID == target }
+                    if display == nil { try await Task.sleep(for: .milliseconds(300)) }
+                }
+                guard run == self.run, viewer != nil, stream == nil, let display else { if run == self.run { virtual = nil }; return }
+                virtual?.activate()
                 let mode = CGDisplayCopyDisplayMode(display.displayID)
                 var width = mode?.pixelWidth ?? display.width, height = mode?.pixelHeight ?? display.height
-                // shortcut: a large display is sent at 2560 points wide at most; the virtual display of slice 04 gives the size of the phone.
-                if width > 2560 { height = height * 2560 / width / 2 * 2; width = 2560 }
+                // A real display can be very large. The virtual one already has the size the phone asked for.
+                if virtual == nil, width > 2560 { height = height * 2560 / width / 2 * 2; width = 2560 }
                 let config = SCStreamConfiguration()
                 config.width = width
                 config.height = height
@@ -97,16 +125,21 @@ final class ScreenServer: NSObject, SCStreamOutput, SCStreamDelegate {
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
                 self.stream = stream
                 try await stream.startCapture()
-                Log.add("screen capture started, \(width) x \(height)")
+                Log.add("screen capture started, \(width) x \(height)\(virtual == nil ? "" : ", virtual display")")
             } catch {
                 Log.add("screen capture did not start: \(error.localizedDescription)")
+                guard run == self.run else { return }
                 stream = nil
+                virtual = nil
                 viewer?.cancel()
             }
         }
     }
 
     private func endCapture() {
+        run += 1
+        // The real displays stop the mirror and the virtual display goes away.
+        virtual = nil
         guard let stream else { return }
         self.stream = nil
         stream.stopCapture { _ in }

@@ -193,7 +193,7 @@ final class PadLayout: ObservableObject {
 
 /// The places. The keys are the names in UserDefaults.
 enum PadPlace: String, CaseIterable, Identifiable, Hashable {
-    case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom", keys = "buttonsKeys", session = "buttonsSession"
+    case quick = "buttonsQuick", below = "buttonsBelow", stripTop = "buttonsStripTop", stripBottom = "buttonsStripBottom", keys = "buttonsKeys", sessionTop = "buttonsSessionTop", session = "buttonsSession"
 
     var id: String { rawValue }
     var title: String {
@@ -203,7 +203,8 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         case .stripTop: "Above the scroll strip"
         case .stripBottom: "Below the scroll strip"
         case .keys: "Keyboard view"
-        case .session: "Mac screen view"
+        case .sessionTop: "Mac screen view, top"
+        case .session: "Mac screen view, bottom"
         }
     }
     var standard: String {
@@ -215,7 +216,7 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         default: ""
         }
     }
-    var catalogue: [PadButton] { self == .keys ? PadButton.keys : self == .session ? PadButton.session : PadButton.all }
+    var catalogue: [PadButton] { self == .keys ? PadButton.keys : self == .session || self == .sessionTop ? PadButton.session : PadButton.all }
     var hasLines: Bool { self == .quick || self == .below || self == .keys }
 }
 

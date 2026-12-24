@@ -7,6 +7,8 @@ struct SettingsSheet: View {
     var editButtons: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @AppStorage("trackpadSpeed") private var trackpadSpeed = 1.6
+    @AppStorage("screen") private var screenOn = false
+    @AppStorage("screenScale") private var screenScale = 1.5
     @AppStorage("pointerSpeed") private var pointerSpeed = 2000.0
     @AppStorage("invertPointerX") private var invertX = false
     @AppStorage("invertPointerY") private var invertY = false
@@ -28,6 +30,20 @@ struct SettingsSheet: View {
                     NavigationLink("Features") { FeaturesView() }
                 } footer: {
                     Text("Turn on only what you use. A feature that is off is not on the remote.")
+                }
+                if screenOn {
+                    Section {
+                        Picker("Size of the Mac screen", selection: $screenScale) {
+                            Text("Larger text").tag(1.0)
+                            Text("Default").tag(1.5)
+                            Text("More space").tag(2.0)
+                            Text("The Mac display as it is").tag(0.0)
+                        }
+                    } header: {
+                        Text("Mac screen")
+                    } footer: {
+                        Text("For the first three, the Mac makes a screen with the shape of this iPhone, so the picture has no bars. Your displays show the same picture for the session. Default is the sharpest.")
+                    }
                 }
                 Section {
                     LabeledContent("Controls height") { Slider(value: $reach, in: 0.55...1) }
