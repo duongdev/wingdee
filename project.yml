@@ -2,7 +2,7 @@ name: Wingdee
 options:
   bundleIdPrefix: dev.duong
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "26.0"
     macOS: "15.0"
 configFiles:
   Debug: Config.xcconfig
@@ -19,9 +19,10 @@ targets:
   Wingdee:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     dependencies:
       - package: WingdeeKit
+      - target: WingdeeControl
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.duong.wingdee
@@ -42,6 +43,20 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.duong.wingdee
             CFBundleURLSchemes: [wingdee]
+  WingdeeControl:
+    type: app-extension
+    platform: iOS
+    sources: [Control, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.duong.wingdee.control
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Control/Info.plist
+      properties:
+        CFBundleDisplayName: Wingdee
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   WingdeeHelper:
     type: application
     platform: macOS
