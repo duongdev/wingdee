@@ -38,3 +38,13 @@ From the web and one probe on macOS 27.3. Nothing below was run as a prototype.
 - **Sound:** a Core Audio process tap (macOS 14.2+) can mute the Mac speakers while it captures, which fits the privacy screen. It needs its own permission prompt. Start with PCM on LAN; a compressed codec for Tailscale.
 - **Network:** Bonjour does not work over Tailscale. The helper reads its own Tailscale address and name and gives them to the phone at pairing. The phone tries LAN first and Tailscale a moment later, and tries again when the network changes.
 - **Password on the phone:** a Keychain item with `.biometryCurrentSet`, this device only. It is lost when Face ID is set up again, so the app must offer to enter it again.
+
+## Spikes, 2026-12-24
+
+Run on the owner's MacBook, macOS 27.3. The code is in `.scratch/v2/spikes/`.
+
+- **Virtual display (`vd.m`): works.** Sizes 1314x924, 657x462 and 1180x820 were applied and came online. The display became the main display at once. The script read back the native 2x pixel mode, so the helper must select the HiDPI mode itself.
+- **Lock screen (`lock.swift`): works.** `SACLockScreenImmediate` locked the Mac. `screencapture` showed the lock screen, and six test key events from `CGEvent` appeared as six dots in the password field. Not tested: Return with a real password, a display that sleeps, a closed lid, and capture through ScreenCaptureKit.
+- **Sound (`tap.swift`): works.** A global process tap with `muteBehavior = .mutedWhenTapped` on a private aggregate device gave samples of a test sound (peak 0.2) after the permission prompt. The IO proc call waited until the prompt was answered. Not tested: that the speakers were silent.
+
+Decision from the owner: the privacy screen of version one is the safe way (physical displays mirror the virtual display, brightness 0).
