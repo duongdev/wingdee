@@ -213,8 +213,16 @@ enum Input {
         if stroke.modifiers.contains(.shift) { flags.insert(.maskShift) }
         if stroke.modifiers.contains(.option) { flags.insert(.maskAlternate) }
         if stroke.modifiers.contains(.control) { flags.insert(.maskControl) }
+        // A real arrow key has these two flags. The Mission Control shortcuts need them.
+        if (123...126).contains(stroke.code) { flags.formUnion([.maskSecondaryFn, .maskNumericPad]) }
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: stroke.code, keyDown: down) else { return }
         event.flags = flags
         event.post(tap: .cghidEventTap)
+        // The system keeps the modifiers of the last key event for the events that follow: after ctrl+arrow, each click was a ctrl-click, which is a right click.
+        if !down, !stroke.modifiers.isEmpty, let clear = CGEvent(source: nil) {
+            clear.type = .flagsChanged
+            clear.flags = []
+            clear.post(tap: .cghidEventTap)
+        }
     }
 }
