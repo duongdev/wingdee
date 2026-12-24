@@ -4,13 +4,15 @@ import Network
 public enum Secure {
     /// TLS 1.2 with a pre-shared key: the pairing key is the only credential.
     /// TCP for commands, DTLS over UDP for motion and audio.
+    /// ECDHE gives forward secrecy: a key that leaks later cannot open recorded sessions.
+    static let suite: UInt16 = 0xCCAC // TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256
     public static func parameters(key: Data, udp: Bool) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let sec = tls.securityProtocolOptions
         let keyData = key.withUnsafeBytes { DispatchData(bytes: $0) }
         let identity = Data("wingdee".utf8).withUnsafeBytes { DispatchData(bytes: $0) }
         sec_protocol_options_add_pre_shared_key(sec, keyData as __DispatchData, identity as __DispatchData)
-        sec_protocol_options_append_tls_ciphersuite(sec, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
+        sec_protocol_options_append_tls_ciphersuite(sec, unsafeBitCast(suite, to: tls_ciphersuite_t.self))
         if udp {
             sec_protocol_options_set_min_tls_protocol_version(sec, .DTLSv12)
             sec_protocol_options_set_max_tls_protocol_version(sec, .DTLSv12)

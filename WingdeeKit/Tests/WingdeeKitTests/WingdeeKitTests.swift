@@ -91,6 +91,7 @@ import Testing
         channel.start(); keep.append(channel)
     }
     #expect(reply == .text("pong"))
+    #expect(negotiatedSuite(keep.last as! CommandChannel) == 0xCCAC, "forward-secret suite")
 
     let pong: Datagram = await withCheckedContinuation { done in
         let channel = DatagramChannel(NWConnection(host: "127.0.0.1", port: udpPort, using: Secure.parameters(key: key, udp: true)))
@@ -98,6 +99,8 @@ import Testing
         channel.start(); channel.send(.ping(42)); keep.append(channel)
     }
     #expect(pong == .pong(42))
+    let udpMeta = (keep.last as! DatagramChannel).connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
+    #expect(udpMeta.map { sec_protocol_metadata_get_negotiated_tls_ciphersuite($0.securityProtocolMetadata).rawValue } == 0xCCAC)
 
     let refused: Bool = await withCheckedContinuation { done in
         let channel = CommandChannel(NWConnection(host: "127.0.0.1", port: tcpPort, using: Secure.parameters(key: PairingLink.newKey(), udp: false)))
@@ -108,4 +111,9 @@ import Testing
     }
     #expect(refused)
     tcp.cancel(); udp.cancel()
+}
+
+private func negotiatedSuite(_ channel: CommandChannel) -> UInt16? {
+    let meta = channel.connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
+    return meta.map { sec_protocol_metadata_get_negotiated_tls_ciphersuite($0.securityProtocolMetadata).rawValue }
 }
